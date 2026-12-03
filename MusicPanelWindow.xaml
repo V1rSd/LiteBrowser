@@ -1,0 +1,243 @@
+<Window x:Class="LiteBrowser.MusicPanelWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:LiteBrowser"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ShowInTaskbar="False" ResizeMode="NoResize" SizeToContent="WidthAndHeight"
+        ShowActivated="False" Foreground="White" Title="Музыка">
+
+  <Window.Resources>
+    <Style x:Key="Glass" TargetType="Border">
+      <Setter Property="Background" Value="#26FFFFFF"/>
+      <Setter Property="BorderBrush" Value="#38FFFFFF"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="22"/>
+    </Style>
+
+    <Style x:Key="IconBtn" TargetType="Button">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" CornerRadius="16" Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#2EFFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#45FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style x:Key="RoundBtn" TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" CornerRadius="40" BorderBrush="#F2FFFFFF" BorderThickness="2.5" Background="#1FFFFFFF">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#38FFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="#55FFFFFF"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
+  <StackPanel>
+    <Border x:Name="Root" Width="480" CornerRadius="30" Padding="14"
+            Background="#B21B1B2B" BorderBrush="#40FFFFFF" BorderThickness="1">
+      <Grid>
+        <Grid.RowDefinitions>
+          <RowDefinition Height="108"/>
+          <RowDefinition Height="10"/>
+          <RowDefinition Height="320"/>
+          <RowDefinition Height="10"/>
+          <RowDefinition Height="46"/>
+          <RowDefinition Height="8"/>
+          <RowDefinition Height="84"/>
+          <RowDefinition Height="8"/>
+          <RowDefinition Height="46"/>
+          <RowDefinition Height="8"/>
+          <RowDefinition Height="26"/>
+        </Grid.RowDefinitions>
+
+        <!-- Превью + название/длительность активной музыки -->
+        <Grid Grid.Row="0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="108"/>
+            <ColumnDefinition Width="*"/>
+          </Grid.ColumnDefinitions>
+          <Border x:Name="Thumb" Style="{StaticResource Glass}" CornerRadius="24">
+            <Path x:Name="ThumbIcon" Stretch="Uniform" Width="34" Height="34"
+                  Stroke="#99FFFFFF" StrokeThickness="1.6" StrokeLineJoin="Round"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M9,3 V15 M9,3 L17,1.5 V13 M9,15 A2.5,2.5 0 1 1 4,15 A2.5,2.5 0 1 1 9,15 M17,13 A2.5,2.5 0 1 1 12,13 A2.5,2.5 0 1 1 17,13"/>
+          </Border>
+          <Border Grid.Column="1" Style="{StaticResource Glass}" CornerRadius="26" Margin="12,0,0,0" Padding="20,0">
+            <StackPanel VerticalAlignment="Center">
+              <TextBlock x:Name="TitleText" Text="Нет музыки" FontSize="20" FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="DurText" Text="Добавьте ссылку внизу" FontSize="14" Foreground="#B3FFFFFF"
+                         Margin="0,4,0,0" TextWrapping="Wrap" MaxHeight="40" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+          </Border>
+        </Grid>
+
+        <!-- Список -->
+        <Border Grid.Row="2" Style="{StaticResource Glass}" CornerRadius="28" Padding="10,8,6,8">
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="ListPanel"/>
+          </ScrollViewer>
+        </Border>
+
+        <!-- Прогресс -->
+        <Border Grid.Row="4" Style="{StaticResource Glass}" CornerRadius="23" Padding="16,0">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="TimeLeft" Text="0:00" FontSize="14" VerticalAlignment="Center" MinWidth="34"/>
+            <local:MiniSlider x:Name="Progress" Grid.Column="1" Margin="10,0" VerticalAlignment="Center"/>
+            <TextBlock x:Name="TimeRight" Grid.Column="2" Text="" FontSize="14" VerticalAlignment="Center"
+                       MinWidth="40" TextAlignment="Right"/>
+          </Grid>
+        </Border>
+
+        <!-- Кнопки управления -->
+        <Border Grid.Row="6" Style="{StaticResource Glass}" CornerRadius="30">
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Button x:Name="ShuffleBtn" Grid.Column="0" Width="56" Height="56" Style="{StaticResource IconBtn}" Click="Shuffle_Click">
+              <Path Stretch="Uniform" Width="26" Height="22" Stroke="White" StrokeThickness="2"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Data="M1,4 H5 C10,4 11,14 16,14 H20 M1,14 H5 C7,14 8,13 9,12 M12,6 C13,5 14,4 16,4 H20 M17,1 L20,4 L17,7 M17,11 L20,14 L17,17"/>
+            </Button>
+            <Button x:Name="PrevBtn" Grid.Column="1" Width="56" Height="56" Style="{StaticResource IconBtn}" Click="Prev_Click">
+              <Path Stretch="Uniform" Width="30" Height="20" Fill="White" Stroke="White" StrokeThickness="2" StrokeLineJoin="Round"
+                    Data="M13,0 L1,8 L13,16 Z M26,0 L14,8 L26,16 Z"/>
+            </Button>
+            <Button x:Name="PlayBtn" Grid.Column="2" Width="76" Height="76" Style="{StaticResource RoundBtn}" Click="Play_Click">
+              <Grid>
+                <Path x:Name="PlayIcon" Stretch="Uniform" Width="24" Height="28" Fill="White" Stroke="White" StrokeThickness="2"
+                      StrokeLineJoin="Round" Data="M2,0 L16,8 L2,16 Z" Margin="4,0,0,0"/>
+                <Path x:Name="PauseIcon" Stretch="Uniform" Width="26" Height="28" Fill="White" Stroke="White" StrokeThickness="2"
+                      StrokeLineJoin="Round" Data="M2,0 H7 V18 H2 Z M12,0 H17 V18 H12 Z" Visibility="Collapsed"/>
+              </Grid>
+            </Button>
+            <Button x:Name="NextBtn" Grid.Column="3" Width="56" Height="56" Style="{StaticResource IconBtn}" Click="Next_Click">
+              <Path Stretch="Uniform" Width="30" Height="20" Fill="White" Stroke="White" StrokeThickness="2" StrokeLineJoin="Round"
+                    Data="M1,0 L13,8 L1,16 Z M14,0 L26,8 L14,16 Z"/>
+            </Button>
+            <Button x:Name="RepeatBtn" Grid.Column="4" Width="56" Height="56" Style="{StaticResource IconBtn}" Click="Repeat_Click">
+              <Path Stretch="Uniform" Width="26" Height="22" Stroke="White" StrokeThickness="2"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Data="M3,7 V6 C3,4.5 4,3.5 5.5,3.5 H17 M14,0.5 L17,3.5 L14,6.5 M19,11 V12 C19,13.5 18,14.5 16.5,14.5 H5 M8,11.5 L5,14.5 L8,17.5"/>
+            </Button>
+          </Grid>
+        </Border>
+
+        <!-- Ссылка + плюс + громкость -->
+        <Grid Grid.Row="8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="150"/>
+          </Grid.ColumnDefinitions>
+
+          <Border Style="{StaticResource Glass}" CornerRadius="23" Padding="14,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Path Stretch="Uniform" Width="20" Height="20" Stroke="White" StrokeThickness="1.8"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    Data="M10,6 L12,4 A3.2,3.2 0 0 1 17,8.5 L15,10.5 M10,14 L8,16 A3.2,3.2 0 0 1 3,11.5 L5,9.5 M7,13 L13,7"/>
+              <Grid Grid.Column="1" Margin="10,0,0,0">
+                <TextBlock x:Name="LinkHint" Text="Ссылка на видео/музыку" FontSize="14" Foreground="#99FFFFFF"
+                           VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis"/>
+                <TextBox x:Name="LinkBox" Background="Transparent" BorderThickness="0" Foreground="White"
+                         CaretBrush="White" FontSize="14" VerticalContentAlignment="Center"
+                         TextChanged="Link_Changed" KeyDown="Link_KeyDown"/>
+              </Grid>
+            </Grid>
+          </Border>
+
+          <Border Grid.Column="1" Style="{StaticResource Glass}" CornerRadius="23" Margin="8,0" Width="66">
+            <Button x:Name="AddBtn" Style="{StaticResource IconBtn}" Click="Add_Click">
+              <Path Stretch="None" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    Data="M0,7 H14 M7,0 V14"/>
+            </Button>
+          </Border>
+
+          <Border Grid.Column="2" Style="{StaticResource Glass}" CornerRadius="23" Padding="14,0">
+            <Grid>
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+              </Grid.ColumnDefinitions>
+              <Grid VerticalAlignment="Center" Width="22">
+                <Path Fill="White" Stretch="Uniform" Width="12" Height="16" HorizontalAlignment="Left"
+                      Data="M0,5 H3 L7,1 V15 L3,11 H0 Z"/>
+                <Path Stroke="White" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                      Stretch="None" HorizontalAlignment="Right" Data="M0,0 A4,4 0 0 1 0,8"/>
+              </Grid>
+              <local:MiniSlider x:Name="VolumeSlider" Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"/>
+            </Grid>
+          </Border>
+        </Grid>
+
+        <!-- Низ: ручки переноса и тонкая линия «скрыть» -->
+        <Grid Grid.Row="10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <Border x:Name="GripL" Width="26" Height="26" CornerRadius="9" Background="#33FFFFFF"
+                  BorderBrush="#40FFFFFF" BorderThickness="1" Cursor="SizeAll"
+                  MouseLeftButtonDown="Grip_Down" ToolTip="Зажмите, чтобы переместить"/>
+          <Border x:Name="HideLine" Grid.Column="1" Height="26" Margin="18,0" Background="#01000000"
+                  Cursor="Hand" MouseLeftButtonDown="Hide_Click" ToolTip="Скрыть панель">
+            <Border Height="5" CornerRadius="3" Background="#66FFFFFF" VerticalAlignment="Center"/>
+          </Border>
+          <Border x:Name="GripR" Grid.Column="2" Width="26" Height="26" CornerRadius="9" Background="#33FFFFFF"
+                  BorderBrush="#40FFFFFF" BorderThickness="1" Cursor="SizeAll"
+                  MouseLeftButtonDown="Grip_Down" ToolTip="Зажмите, чтобы переместить"/>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- Ручка размера панели (режим «Размер») -->
+    <Border x:Name="SizeGrip" Visibility="Collapsed" Width="160" Height="20" HorizontalAlignment="Center"
+            Background="#01000000" Cursor="SizeNS"
+            MouseLeftButtonDown="Size_Down" MouseMove="Size_Move" MouseLeftButtonUp="Size_Up">
+      <Border Width="80" Height="6" CornerRadius="3" Background="#E6FFFFFF" BorderBrush="#88000000"
+              BorderThickness="1" VerticalAlignment="Top" Margin="0,5,0,0"/>
+    </Border>
+  </StackPanel>
+</Window>

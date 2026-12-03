@@ -1,0 +1,276 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace LiteBrowser
+{
+    public partial class MusicPanelWindow : Window
+    {
+        public event Action? HideRequested;
+        public event Action? Moved;
+        public event Action? Resized;
+        public event Action? OptionsChanged;
+        public event Action<double>? ScaleDragged;
+        public event Action<double>? VolumeCommitted;
+
+        MusicEngine? eng;
+        readonly ScaleTransform scaleT = new(1, 1);
+        readonly Dictionary<string, BitmapImage> thumbs = new();
+        double scale = 1, gripStartY, gripStartScale;
+        bool moveAnywhere;
+
+        static readonly Brush On = new SolidColorBrush(Color.FromArgb(0x44, 255, 255, 255));
+
+        public MusicPanelWindow()
+        {
+            InitializeComponent();
+            Root.LayoutTransform = scaleT;
+
+            Progress.Changed += f => { if (eng != null && eng.Dur > 0) TimeLeft.Text = Fmt(eng.Dur * f); };
+            Progress.Committed += f => { if (eng != null) _ = eng.Seek(f); };
+            VolumeSlider.Changed += v => { if (eng != null) _ = eng.SetVolume(v); };
+            VolumeSlider.Committed += v => VolumeCommitted?.Invoke(v);
+
+            // в режиме «Место» панель можно тащить за любое место
+            Root.PreviewMouseLeftButtonDown += (_, e) =>
+            {
+                if (!moveAnywhere || e.ChangedButton != MouseButton.Left) return;
+                e.Handled = true;
+                try { DragMove(); } catch { }
+                Moved?.Invoke();
+            };
+        }
+
+        public void Bind(MusicEngine e)
+        {
+            eng = e;
+            e.Changed += Refresh;
+            e.Ticked += UpdateProgress;
+            VolumeSlider.Value = e.Volume;
+            Refresh();
+        }
+
+        public void SetScale(double s)
+        {
+            scale = s;
+            scaleT.ScaleX = scaleT.ScaleY = s;
+        }
+
+        public void SetEditSize(bool on) => SizeGrip.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        public void SetMoveAnywhere(bool on) => moveAnywhere = on;
+
+        // ---------- отрисовка ----------
+        static string Fmt(double sec)
+        {
+            if (sec < 0 || double.IsNaN(sec)) sec = 0;
+            var t = TimeSpan.FromSeconds(Math.Floor(sec));
+            return t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+        }
+
+        BitmapImage? GetThumb(string? url)
+        {
+            if (string.IsNullOrEmpty(url)) return null;
+            try
+            {
+                if (!thumbs.TryGetValue(url, out var b))
+                {
+                    b = new BitmapImage();
+                    b.BeginInit();
+                    b.UriSource = new Uri(url);
+                    b.DecodePixelWidth = 200;
+                    b.EndInit();
+                    thumbs[url] = b;
+                }
+                return b;
+            }
+            catch { return null; }
+        }
+
+        void Refresh()
+        {
+            if (eng == null) return;
+            MusicItem? cur = eng.Index >= 0 && eng.Index < eng.Items.Count ? eng.Items[eng.Index] : null;
+
+            TitleText.Text = cur?.Title ?? "Нет музыки";
+            DurText.Text = !string.IsNullOrEmpty(eng.Status) ? eng.Status
+                         : cur == null ? "Добавьте ссылку внизу"
+                         : cur.Duration > 0 ? Fmt(cur.Duration) : "—";
+
+            var tb = GetThumb(cur?.Thumb);
+            Thumb.Background = tb != null ? new ImageBrush(tb) { Stretch = Stretch.UniformToFill } : null;
+            ThumbIcon.Visibility = tb != null ? Visibility.Collapsed : Visibility.Visible;
+
+            PlayIcon.Visibility = eng.Playing ? Visibility.Collapsed : Visibility.Visible;
+            PauseIcon.Visibility = eng.Playing ? Visibility.Visible : Visibility.Collapsed;
+            ShuffleBtn.Background = eng.Shuffle ? On : Brushes.Transparent;
+            RepeatBtn.Background = eng.Repeat ? On : Brushes.Transparent;
+
+            ListPanel.Children.Clear();
+            if (eng.Items.Count == 0)
+            {
+                ListPanel.Children.Add(new TextBlock
+                {
+                    Text = "Список пуст. Вставьте ссылку и нажмите «+».",
+                    Foreground = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255)),
+                    TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10)
+                });
+            }
+            else
+            {
+                for (int i = 0; i < eng.Items.Count; i++) ListPanel.Children.Add(MakeRow(i, eng.Items[i]));
+            }
+            UpdateProgress();
+        }
+
+        void UpdateProgress()
+        {
+            if (eng == null) return;
+            bool loaded = eng.Index >= 0;
+            if (!Progress.IsDragging)
+            {
+                Progress.Value = eng.Dur > 0 ? eng.Pos / eng.Dur : 0;
+                TimeLeft.Text = Fmt(eng.Pos);
+            }
+            TimeRight.Text = eng.Dur > 0 ? "-" + Fmt(Math.Max(0, eng.Dur - eng.Pos)) : (loaded ? "" : "");
+        }
+
+        FrameworkElement MakeRow(int i, MusicItem it)
+        {
+            bool active = i == eng!.Index;
+
+            var thumb = new Border
+            {
+                Width = 76, Height = 56, CornerRadius = new CornerRadius(12), Margin = new Thickness(6, 4, 12, 4),
+                Background = new SolidColorBrush(Color.FromArgb(0x33, 255, 255, 255))
+            };
+            var tb = GetThumb(it.Thumb);
+            if (tb != null) thumb.Background = new ImageBrush(tb) { Stretch = Stretch.UniformToFill };
+
+            var title = new TextBlock { Text = it.Title, FontSize = 16, TextTrimming = TextTrimming.CharacterEllipsis };
+            var dur = new TextBlock
+            {
+                Text = it.Duration > 0 ? Fmt(it.Duration) : "—", FontSize = 14,
+                Foreground = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255))
+            };
+            var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            texts.Children.Add(title);
+            texts.Children.Add(dur);
+
+            var dots = new Button
+            {
+                Width = 36, Height = 44, Style = (Style)FindResource("IconBtn"), Margin = new Thickness(0, 0, 4, 0),
+                Content = new System.Windows.Shapes.Path
+                {
+                    Data = Geometry.Parse("M0,0 L0,0.1 M0,6 L0,6.1 M0,12 L0,12.1"),
+                    Stroke = Brushes.White, StrokeThickness = 3,
+                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+                }
+            };
+            var cm = new ContextMenu();
+            var del = new MenuItem { Header = "Удалить" };
+            del.Click += (_, _) => { if (eng != null) _ = eng.Remove(it); };
+            cm.Items.Add(del);
+            dots.Click += (_, _) => { cm.PlacementTarget = dots; cm.IsOpen = true; };
+
+            var g = new Grid();
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.Children.Add(thumb);
+            Grid.SetColumn(texts, 1); g.Children.Add(texts);
+            Grid.SetColumn(dots, 2); g.Children.Add(dots);
+
+            var row = new Border
+            {
+                CornerRadius = new CornerRadius(16), Margin = new Thickness(0, 0, 0, 4), Child = g, Cursor = Cursors.Hand,
+                Background = active ? new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)) : Brushes.Transparent,
+                BorderBrush = active ? new SolidColorBrush(Color.FromArgb(0x30, 255, 255, 255)) : Brushes.Transparent,
+                BorderThickness = new Thickness(1)
+            };
+            row.MouseLeftButtonDown += (_, _) => { if (eng != null) _ = eng.PlayIndex(i); };
+            return row;
+        }
+
+        // ---------- кнопки ----------
+        void Shuffle_Click(object s, RoutedEventArgs e)
+        {
+            if (eng == null) return;
+            eng.Shuffle = !eng.Shuffle;
+            Refresh();
+            OptionsChanged?.Invoke();
+        }
+
+        void Repeat_Click(object s, RoutedEventArgs e)
+        {
+            if (eng == null) return;
+            eng.Repeat = !eng.Repeat;
+            Refresh();
+            OptionsChanged?.Invoke();
+        }
+
+        void Prev_Click(object s, RoutedEventArgs e) { if (eng != null) _ = eng.Prev(); }
+        void Next_Click(object s, RoutedEventArgs e) { if (eng != null) _ = eng.Next(); }
+        void Play_Click(object s, RoutedEventArgs e) { if (eng != null) _ = eng.Toggle(); }
+
+        void Link_Changed(object s, TextChangedEventArgs e) =>
+            LinkHint.Visibility = string.IsNullOrEmpty(LinkBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+
+        void Link_KeyDown(object s, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter) { e.Handled = true; Add_Click(s, e); }
+        }
+
+        async void Add_Click(object s, RoutedEventArgs e)
+        {
+            if (eng == null) return;
+            string url = LinkBox.Text.Trim();
+            if (url.Length == 0) return;
+            eng.Status = "Добавляю...";
+            Refresh();
+            string? err = await eng.Add(url);
+            if (err != null) { eng.Status = err; }
+            else { eng.Status = ""; LinkBox.Text = ""; }
+            Refresh();
+        }
+
+        // ---------- перенос / скрытие / размер ----------
+        void Grip_Down(object s, MouseButtonEventArgs e)
+        {
+            if (e.ChangedButton != MouseButton.Left) return;
+            e.Handled = true;
+            try { DragMove(); } catch { }
+            Moved?.Invoke();
+        }
+
+        void Hide_Click(object s, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            HideRequested?.Invoke();
+        }
+
+        void Size_Down(object s, MouseButtonEventArgs e)
+        {
+            gripStartY = e.GetPosition(this).Y;
+            gripStartScale = scale;
+            SizeGrip.CaptureMouse();
+            e.Handled = true;
+        }
+
+        void Size_Move(object s, MouseEventArgs e)
+        {
+            if (!SizeGrip.IsMouseCaptured) return;
+            double dy = e.GetPosition(this).Y - gripStartY;
+            ScaleDragged?.Invoke(Math.Clamp(gripStartScale + dy / 700.0, 0.6, 1.6));
+        }
+
+        void Size_Up(object s, MouseButtonEventArgs e)
+        {
+            SizeGrip.ReleaseMouseCapture();
+            Resized?.Invoke();
+        }
+    }
+}

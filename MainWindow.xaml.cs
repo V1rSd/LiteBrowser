@@ -36,6 +36,19 @@ namespace LiteBrowser
         public int Transparency { get; set; } = 50;        // 0..100
         public string BgColor { get; set; } = "gray";      // gray | white
 
+        public bool MusicEnabled { get; set; }              // по умолчанию выключено
+        public bool MusicOverSites { get; set; }
+        public bool MusicOverApps { get; set; }
+        public double MusicBtnScale { get; set; } = 1;      // 0.7..2.5
+        public double MusicPanelScale { get; set; } = 1;    // 0.6..1.6
+        public double? MusicBtnX { get; set; }
+        public double? MusicBtnY { get; set; }
+        public double? MusicPanelX { get; set; }
+        public double? MusicPanelY { get; set; }
+        public double MusicVolume { get; set; } = 0.8;
+        public bool MusicShuffle { get; set; }
+        public bool MusicRepeat { get; set; }
+
         public AppSettings Clone() => (AppSettings)MemberwiseClone();
     }
 
@@ -104,6 +117,13 @@ namespace LiteBrowser
             search.ScaleDragged += v => { work.SearchScale = v; search.SetScale(v); };
 
             Loaded += OnLoaded;
+            Closed += (_, _) =>
+            {
+                mBtn?.Close();
+                mPanel?.Close();
+                music?.Dispose();
+                Application.Current.Shutdown();
+            };
             SizeChanged += (_, _) => { LayoutTabs(); PositionSearch(); };
             LocationChanged += (_, _) => PositionSearch();
             StateChanged += (_, _) =>
@@ -134,11 +154,13 @@ namespace LiteBrowser
             {
                 AdditionalBrowserArguments =
                     "--enable-low-end-device-mode --disable-background-networking " +
-                    "--renderer-process-limit=4 --js-flags=--max-old-space-size=192",
+                    "--renderer-process-limit=4 --js-flags=--max-old-space-size=192 --autoplay-policy=no-user-gesture-required",
                 AreBrowserExtensionsEnabled = true
             };
             env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(DataDir, "profile"), opts);
             NewTab();
+            LoadDownloads();
+            UpdateMusicVisibility();
         }
 
         // =====================================================================
@@ -157,6 +179,9 @@ namespace LiteBrowser
             cfg.TileScale = Math.Clamp(cfg.TileScale, 0.5, 4);
             cfg.TilesOffset = Math.Clamp(cfg.TilesOffset, 0, 600);
             cfg.Transparency = Math.Clamp(cfg.Transparency, 0, 100);
+            cfg.MusicBtnScale = Math.Clamp(cfg.MusicBtnScale, 0.7, 2.5);
+            cfg.MusicPanelScale = Math.Clamp(cfg.MusicPanelScale, 0.6, 1.6);
+            cfg.MusicVolume = Math.Clamp(cfg.MusicVolume, 0, 1);
             if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
             if (cfg.BgColor != "white") cfg.BgColor = "gray";
         }
@@ -176,6 +201,7 @@ namespace LiteBrowser
             ApplyPlacement(s);
             ApplyTiles(s);
             search.SetScale(s.SearchScale);
+            MusicApply(s);
             PositionSearch();
         }
 
@@ -293,6 +319,7 @@ namespace LiteBrowser
             search.SetMode(size ? SearchMode.Resize : SearchMode.Move);
             if (size) UpdateTabsHandle();
             LayoutTabs();
+            MusicEnterEdit(kind);
         }
 
         void ExitEdit()
@@ -303,6 +330,7 @@ namespace LiteBrowser
             HideZones();
             search.SetMode(SearchMode.Normal);
             LayoutTabs();
+            MusicExitEdit();
         }
 
         void CancelEdit()
@@ -405,7 +433,7 @@ namespace LiteBrowser
             return src.CompositionTarget.TransformFromDevice.Transform(RootGrid.PointToScreen(new Point(0, 0)));
         }
 
-        void PositionSearch()
+        void PositionSearchCore()
         {
             if (!IsLoaded || !search.IsVisible) return;
             var o = GetOrigin();
@@ -539,7 +567,7 @@ namespace LiteBrowser
                     catch { }
                 }
             }
-            SettingsPanel.Visibility = ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility = Visibility.Collapsed;
+            HideAllPanels();
             panel.Visibility = Visibility.Visible;
             Overlay.Background = dim ? new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0))
                                      : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
@@ -553,7 +581,7 @@ namespace LiteBrowser
             if (TransPanel.Visibility == Visibility.Visible) SaveSettings();    // прозрачность сохраняется сама
             overlayOpen = false;
             Overlay.Visibility = Visibility.Collapsed;
-            SettingsPanel.Visibility = ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility = Visibility.Collapsed;
+            HideAllPanels();
             if (snapshotActive)
             {
                 snapshotActive = false;
@@ -978,6 +1006,7 @@ namespace LiteBrowser
                 }
             }
             UpdateNav();
+            UpdateMusicVisibility();
         }
 
         void HideView(BrowserTab tab)
@@ -1006,6 +1035,7 @@ namespace LiteBrowser
             c.Settings.IsStatusBarEnabled = false;
             c.Settings.IsPasswordAutosaveEnabled = false;
             c.Settings.IsGeneralAutofillEnabled = false;
+            c.DownloadStarting += (_, e) => OnDownloadStarting(e);
 
             c.SourceChanged += (_, _) => { if (tab == current) search.Text = v.Source?.ToString() ?? ""; };
             c.DocumentTitleChanged += (_, _) => tab.TitleText.Text = c.DocumentTitle;

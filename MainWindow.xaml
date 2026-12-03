@@ -98,6 +98,11 @@
       </Button>
     </StackPanel>
 
+    <!-- Кнопка «Загрузка» (справа, под настройками) -->
+    <Button x:Name="DlBtn" Grid.Row="1" Content="Загрузка" Width="100" Height="34"
+            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
+            Style="{StaticResource SqBtn}" Click="Dl_Click"/>
+
     <!-- Ряд 2: тело (левая панель вкладок | страница | правая панель вкладок) -->
     <Grid x:Name="BodyGrid" Grid.Row="2">
       <Grid.ColumnDefinitions>
@@ -173,8 +178,19 @@
     <Grid x:Name="Overlay" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed"
           Background="#01000000" MouseLeftButtonDown="Overlay_Down">
 
-      <!-- Кастомизация -->
+      <!-- Настройки (верхний уровень) -->
       <Border x:Name="SettingsPanel" Visibility="Collapsed" Width="300"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#F0242424">
+        <StackPanel>
+          <TextBlock Text="Настройки" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <Button Content="Кастомизация" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Custom_Click"/>
+          <Button Content="Музыка" Height="48" Style="{StaticResource PnlBtn}" Click="MusicSet_Click"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Кастомизация -->
+      <Border x:Name="CustomPanel" Visibility="Collapsed" Width="300"
               HorizontalAlignment="Center" VerticalAlignment="Center"
               Padding="16" CornerRadius="20" Background="#F0242424">
         <StackPanel>
@@ -218,6 +234,83 @@
             <Button x:Name="WhiteBtn" Content="Белый" Height="44" Margin="0,0,4,0" Style="{StaticResource PnlBtn}" Click="BgWhite_Click"/>
             <Button x:Name="GrayBtn" Content="Серый" Height="44" Margin="4,0,0,0" Style="{StaticResource PnlBtn}" Click="BgGray_Click"/>
           </UniformGrid>
+        </StackPanel>
+      </Border>
+
+      <!-- Настройки: Музыка -->
+      <Border x:Name="MusicSetPanel" Visibility="Collapsed" Width="380"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#F0242424">
+        <StackPanel>
+          <TextBlock Text="Музыка" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Музыка" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button x:Name="ChkMusic" Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="MusicToggle_Click">
+              <Path x:Name="TickMusic" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+          <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Поверх других сайтов" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button x:Name="ChkSites" Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="MusicSites_Click">
+              <Path x:Name="TickSites" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+          <Grid Margin="0,0,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Поверх других приложений" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button x:Name="ChkApps" Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="MusicApps_Click">
+              <Path x:Name="TickApps" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Загрузки (меню под кнопкой «Загрузка») -->
+      <Border x:Name="DownloadPanel" Visibility="Collapsed" Width="380"
+              HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,42,10,0"
+              Padding="12" CornerRadius="20" Background="#B3262626"
+              BorderBrush="#33FFFFFF" BorderThickness="1">
+        <StackPanel>
+          <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="Auto"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Button Width="36" Height="36" Style="{StaticResource PnlBtn}" Click="DlClear_Click" ToolTip="Очистить историю">
+              <Path Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    Data="M2,4 H14 M6,4 V2 H10 V4 M3,4 L4,15 H12 L13,4 M7,7 V12 M9,7 V12"/>
+            </Button>
+            <Button Grid.Column="1" Width="36" Height="36" Margin="6,0,0,0" Style="{StaticResource PnlBtn}" Click="DlSearchBtn_Click" ToolTip="Поиск">
+              <Path Stroke="White" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                    Data="M6,1 A5,5 0 1 1 6,11 A5,5 0 1 1 6,1 M10,10 L14,14"/>
+            </Button>
+            <TextBox x:Name="DlSearch" Grid.Column="2" Visibility="Collapsed" Margin="8,0,0,0" Height="36"
+                     Style="{StaticResource InputBox}" TextChanged="DlSearch_Changed"/>
+          </Grid>
+          <ScrollViewer MaxHeight="318" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="DlList"/>
+          </ScrollViewer>
         </StackPanel>
       </Border>
 
