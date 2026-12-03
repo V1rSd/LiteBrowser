@@ -5,18 +5,18 @@
              StartupUri="MainWindow.xaml">
   <Application.Resources>
 
-    <!-- Эти кисти меняются в коде в зависимости от ползунка «Прозрачность» -->
-    <SolidColorBrush x:Key="GlassTint" Color="#40101010"/>
+    <!-- Цвета интерфейса: меняются кодом (светлая/тёмная тональность при белом фоне) -->
+    <SolidColorBrush x:Key="Fg" Color="White"/>
+    <SolidColorBrush x:Key="FgDim" Color="#99FFFFFF"/>
     <SolidColorBrush x:Key="BtnBg" Color="#26FFFFFF"/>
     <SolidColorBrush x:Key="BtnHover" Color="#44FFFFFF"/>
     <SolidColorBrush x:Key="BtnPress" Color="#66FFFFFF"/>
-    <SolidColorBrush x:Key="TabActive" Color="#40FFFFFF"/>
-    <SolidColorBrush x:Key="OmniBg" Color="#33FFFFFF"/>
-    <SolidColorBrush x:Key="PanelBg" Color="#EB1E1E1E"/>
+    <SolidColorBrush x:Key="TabSel" Color="#40FFFFFF"/>
+    <SolidColorBrush x:Key="PillBg" Color="#D0262626"/>
 
-    <!-- Квадратная кнопка со скруглёнными краями -->
+    <!-- Квадратная кнопка со скруглёнными краями (основной интерфейс) -->
     <Style x:Key="SqBtn" TargetType="Button">
-      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
       <Setter Property="Background" Value="{DynamicResource BtnBg}"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Cursor" Value="Hand"/>
@@ -65,29 +65,28 @@
       </Setter>
     </Style>
 
-    <!-- Кнопки внутри панелей (цвета не зависят от прозрачности) -->
-    <Style x:Key="PanelBtn" TargetType="Button">
+    <!-- Кнопка для тёмных панелей (всегда светлый текст) -->
+    <Style x:Key="PnlBtn" TargetType="Button">
       <Setter Property="Foreground" Value="White"/>
-      <Setter Property="Background" Value="#2EFFFFFF"/>
+      <Setter Property="Background" Value="#26FFFFFF"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Margin" Value="0,0,0,8"/>
       <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="Button">
-            <Border x:Name="bd" CornerRadius="12" Background="{TemplateBinding Background}">
+            <Border x:Name="bd" CornerRadius="10" Background="{TemplateBinding Background}">
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="Tag" Value="sel">
-                <Setter TargetName="bd" Property="Background" Value="#66FFFFFF"/>
-              </Trigger>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#4DFFFFFF"/>
+                <Setter TargetName="bd" Property="Background" Value="#44FFFFFF"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True">
-                <Setter TargetName="bd" Property="Background" Value="#73FFFFFF"/>
+                <Setter TargetName="bd" Property="Background" Value="#66FFFFFF"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="bd" Property="Opacity" Value="0.35"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>

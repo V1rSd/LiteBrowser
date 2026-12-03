@@ -20,21 +20,23 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace LiteBrowser
 {
-    public record Tile(string Name, string Url);
+    public record Tile(string Name, string Url, string? Icon = null);
 
     public class AppSettings
     {
-        public double TabRowHeight { get; set; } = 40;    // 40..80 (до 2x)
-        public double ToolbarHeight { get; set; } = 46;   // 32..84
-        public double TileScale { get; set; } = 1;        // 0.5..4
-        public string Theme { get; set; } = "default";    // default | beach | sea | custom
+        public double TabScale { get; set; } = 1;          // 1..2
+        public double SearchScale { get; set; } = 1;       // 0.7..1.8
+        public double TileScale { get; set; } = 1;         // 0.5..4
+        public double TilesOffset { get; set; } = 40;      // 0..600
+        public string TabPos { get; set; } = "top";        // top | bottom | left | right
+        public double? SearchX { get; set; }               // 0..1 (null = по умолчанию)
+        public double? SearchY { get; set; }
+        public string Theme { get; set; } = "default";     // default | beach | sea | custom
         public string? CustomWallpaper { get; set; }
+        public int Transparency { get; set; } = 50;        // 0..100
+        public string BgColor { get; set; } = "gray";      // gray | white
 
-        public AppSettings Clone() => new()
-        {
-            TabRowHeight = TabRowHeight, ToolbarHeight = ToolbarHeight, TileScale = TileScale,
-            Theme = Theme, CustomWallpaper = CustomWallpaper
-        };
+        public AppSettings Clone() => (AppSettings)MemberwiseClone();
     }
 
     public class BrowserTab
@@ -43,6 +45,8 @@ namespace LiteBrowser
         public Border Header = null!;
         public TextBlock TitleText = null!;
     }
+
+    public enum EditKind { None, Size, Place }
 
     public partial class MainWindow : Window
     {
@@ -55,19 +59,26 @@ namespace LiteBrowser
         static readonly HttpClient http = new();
 
         CoreWebView2Environment? env;
-        WebView2? helper;                       // скрытый WebView, если нужен профиль без открытых сайтов
+        WebView2? helper;
         readonly List<BrowserTab> tabs = new();
         BrowserTab? current;
         List<Tile> tiles = new();
         List<Tile> tilesBackup = new();
 
-        AppSettings cfg = new();                // сохранённые настройки
-        AppSettings work = new();               // редактируемые (предпросмотр)
-        bool editMode, overlayOpen, snapshotActive;
+        AppSettings cfg = new();
+        AppSettings work = new();
+        EditKind edit = EditKind.None;
+        bool overlayOpen, snapshotActive, transReady;
 
-        readonly ScaleTransform tabsT = new(1, 1), barT = new(1, 1), tileT = new(1, 1);
-        double dragStartY, dragStartVal;
-        Point tileDragStart;
+        readonly SearchWindow search = new();
+        readonly ScaleTransform tabsT = new(1, 1), capT = new(1, 1), tileT = new(1, 1);
+        readonly SolidColorBrush tint = new(Colors.Transparent);
+
+        Point dragStartPt, tileDragStart;
+        double dragStartVal;
+        string? pendingPos;
+
+        AppSettings Active => edit != EditKind.None ? work : cfg;
 
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
@@ -75,19 +86,31 @@ namespace LiteBrowser
         public MainWindow()
         {
             InitializeComponent();
-            TabsRow.LayoutTransform = tabsT;
-            BarGrid.LayoutTransform = barT;
+            TabBar.LayoutTransform = tabsT;
+            CapButtons.LayoutTransform = capT;
+            RootGrid.Background = tint;
 
             LoadSettings();
             LoadTiles();
             RenderTiles();
-            ApplyLayout(cfg);
+            ApplyAll(cfg);
             ApplyTheme(cfg);
+            ApplyTransparency(cfg);
+
+            search.Submitted += t => { if (current != null) _ = Navigate(current, t); };
+            search.ShortcutKey += (s, e) => Window_PreviewKeyDown(s, e);
+            search.Moved += () => { if (edit == EditKind.Place) RecordSearchPos(); };
+            search.Resized += () => { if (edit == EditKind.Size && work.SearchX != null) RecordSearchPos(); };
+            search.ScaleDragged += v => { work.SearchScale = v; search.SetScale(v); };
 
             Loaded += OnLoaded;
-            SizeChanged += (_, _) => LayoutTabs();
+            SizeChanged += (_, _) => { LayoutTabs(); PositionSearch(); };
+            LocationChanged += (_, _) => PositionSearch();
             StateChanged += (_, _) =>
+            {
                 RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+                PositionSearch();
+            };
         }
 
         protected override void OnSourceInitialized(EventArgs e)
@@ -103,6 +126,10 @@ namespace LiteBrowser
 
         async void OnLoaded(object sender, RoutedEventArgs e)
         {
+            search.Owner = this;
+            search.Show();
+            Dispatcher.BeginInvoke(new Action(PositionSearch), System.Windows.Threading.DispatcherPriority.Loaded);
+
             var opts = new CoreWebView2EnvironmentOptions
             {
                 AdditionalBrowserArguments =
@@ -115,7 +142,7 @@ namespace LiteBrowser
         }
 
         // =====================================================================
-        //  Настройки: размеры
+        //  Настройки
         // =====================================================================
         void LoadSettings()
         {
@@ -125,9 +152,13 @@ namespace LiteBrowser
                     cfg = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new();
             }
             catch { cfg = new(); }
-            cfg.TabRowHeight = Math.Clamp(cfg.TabRowHeight, 40, 80);
-            cfg.ToolbarHeight = Math.Clamp(cfg.ToolbarHeight, 32, 84);
+            cfg.TabScale = Math.Clamp(cfg.TabScale, 1, 2);
+            cfg.SearchScale = Math.Clamp(cfg.SearchScale, 0.7, 1.8);
             cfg.TileScale = Math.Clamp(cfg.TileScale, 0.5, 4);
+            cfg.TilesOffset = Math.Clamp(cfg.TilesOffset, 0, 600);
+            cfg.Transparency = Math.Clamp(cfg.Transparency, 0, 100);
+            if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
+            if (cfg.BgColor != "white") cfg.BgColor = "gray";
         }
 
         void SaveSettings()
@@ -140,47 +171,147 @@ namespace LiteBrowser
             catch { }
         }
 
-        void ApplyLayout(AppSettings s)
+        void ApplyAll(AppSettings s)
         {
-            double st = s.TabRowHeight / 40.0, sb = s.ToolbarHeight / 46.0;
-            tabsT.ScaleX = tabsT.ScaleY = st;
-            barT.ScaleX = barT.ScaleY = sb;
-            tileT.ScaleX = tileT.ScaleY = s.TileScale;
-
-            RowTabs.Height = new GridLength(s.TabRowHeight);
-            RowBar.Height = new GridLength(s.ToolbarHeight);
-            var chrome = WindowChrome.GetWindowChrome(this);
-            if (chrome != null) chrome.CaptionHeight = s.TabRowHeight;
-
-            TilesPanel.MaxWidth = 120 * s.TileScale * 5;
-            LayoutTabs();
+            ApplyPlacement(s);
+            ApplyTiles(s);
+            search.SetScale(s.SearchScale);
+            PositionSearch();
         }
 
-        // ---- режим «Размер, место» ----
-        void EnterEdit()
+        // ---------- Расположение вкладок ----------
+        void ApplyPlacement(AppSettings s)
+        {
+            string pos = s.TabPos;
+            bool vertical = pos == "left" || pos == "right";
+
+            Panel host = pos switch
+            {
+                "bottom" => BottomTabHost,
+                "left" => LeftTabHost,
+                "right" => RightTabHost,
+                _ => TopTabHost
+            };
+            if (!ReferenceEquals(TabBar.Parent, host))
+            {
+                if (TabBar.Parent is Panel old) old.Children.Remove(TabBar);
+                host.Children.Add(TabBar);
+            }
+
+            var orient = vertical ? Orientation.Vertical : Orientation.Horizontal;
+            TabBar.Orientation = orient;
+            TabStrip.Orientation = orient;
+            TabBar.Width = vertical ? 190 : double.NaN;
+            TabBar.Height = vertical ? double.NaN : 40;
+            TabBar.HorizontalAlignment = vertical ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+            TabBar.VerticalAlignment = vertical ? VerticalAlignment.Stretch : (pos == "bottom" ? VerticalAlignment.Bottom : VerticalAlignment.Center);
+            TabBar.Margin = pos switch
+            {
+                "left" => new Thickness(6, 4, 0, 6),
+                "right" => new Thickness(0, 4, 6, 6),
+                "bottom" => new Thickness(8, 2, 0, 6),
+                _ => new Thickness(8, 0, 0, 0)
+            };
+            TabGrip.Margin = vertical ? new Thickness(0, 0, 0, 6) : new Thickness(0, 0, 6, 0);
+            TabGrip.HorizontalAlignment = HorizontalAlignment.Left;
+            AddTabBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            AddTabBtn.Margin = vertical ? new Thickness(0, 4, 0, 0) : new Thickness(0);
+
+            ApplyTabScale(s);
+        }
+
+        void ApplyTabScale(AppSettings s)
+        {
+            bool top = s.TabPos == "top";
+            tabsT.ScaleX = tabsT.ScaleY = s.TabScale;
+            capT.ScaleX = capT.ScaleY = top ? s.TabScale : 1;
+            double rowH = top ? 40 * s.TabScale : 40;
+            RowTabs.Height = new GridLength(rowH);
+            var chrome = WindowChrome.GetWindowChrome(this);
+            if (chrome != null) chrome.CaptionHeight = rowH;
+            LayoutTabs();
+            if (edit == EditKind.Size) UpdateTabsHandle();
+            PositionSearch();
+        }
+
+        void ApplyTiles(AppSettings s)
+        {
+            tileT.ScaleX = tileT.ScaleY = s.TileScale;
+            TilesPanel.MaxWidth = 120 * s.TileScale * 5;
+            TilesHost.Margin = new Thickness(0, s.TilesOffset, 0, 30);
+        }
+
+        void UpdateTabsHandle()
+        {
+            string pos = work.TabPos;
+            double st = work.TabScale;
+            bool v = pos == "left" || pos == "right";
+            TabsHandle.Width = v ? 18 : 160;
+            TabsHandle.Height = v ? 160 : 18;
+            TabsHandlePill.Width = v ? 6 : 80;
+            TabsHandlePill.Height = v ? 80 : 6;
+            TabsHandle.Cursor = v ? Cursors.SizeWE : Cursors.SizeNS;
+            switch (pos)
+            {
+                case "bottom":
+                    TabsHandle.HorizontalAlignment = HorizontalAlignment.Center;
+                    TabsHandle.VerticalAlignment = VerticalAlignment.Bottom;
+                    TabsHandle.Margin = new Thickness(0, 0, 0, 40 * st + 2);
+                    break;
+                case "left":
+                    TabsHandle.HorizontalAlignment = HorizontalAlignment.Left;
+                    TabsHandle.VerticalAlignment = VerticalAlignment.Center;
+                    TabsHandle.Margin = new Thickness(190 * st - 6, 0, 0, 0);
+                    break;
+                case "right":
+                    TabsHandle.HorizontalAlignment = HorizontalAlignment.Right;
+                    TabsHandle.VerticalAlignment = VerticalAlignment.Center;
+                    TabsHandle.Margin = new Thickness(0, 0, 190 * st - 6, 0);
+                    break;
+                default:
+                    TabsHandle.HorizontalAlignment = HorizontalAlignment.Center;
+                    TabsHandle.VerticalAlignment = VerticalAlignment.Top;
+                    TabsHandle.Margin = new Thickness(0, 40 * st - 14, 0, 0);
+                    break;
+            }
+        }
+
+        // ---------- Режимы «Размер» и «Место» ----------
+        void EnterEdit(EditKind kind)
         {
             if (current?.View != null) NewTab();   // плитки видны только на стартовой странице
             work = cfg.Clone();
             tilesBackup = new List<Tile>(tiles);
-            editMode = true;
+            edit = kind;
             EditBar.Visibility = Visibility.Visible;
-            TabsHandle.Visibility = BarHandle.Visibility = TilesHandle.Visibility = Visibility.Visible;
+
+            bool size = kind == EditKind.Size, place = kind == EditKind.Place;
+            TabsHandle.Visibility = size ? Visibility.Visible : Visibility.Collapsed;
+            TilesHandle.Visibility = size ? Visibility.Visible : Visibility.Collapsed;
+            TilesMoveHandle.Visibility = place ? Visibility.Visible : Visibility.Collapsed;
+            TabGrip.Visibility = place ? Visibility.Visible : Visibility.Collapsed;
+            search.SetMode(size ? SearchMode.Resize : SearchMode.Move);
+            if (size) UpdateTabsHandle();
+            LayoutTabs();
         }
 
         void ExitEdit()
         {
-            editMode = false;
+            edit = EditKind.None;
             EditBar.Visibility = Visibility.Collapsed;
-            TabsHandle.Visibility = BarHandle.Visibility = TilesHandle.Visibility = Visibility.Collapsed;
+            TabsHandle.Visibility = TilesHandle.Visibility = TilesMoveHandle.Visibility = TabGrip.Visibility = Visibility.Collapsed;
+            HideZones();
+            search.SetMode(SearchMode.Normal);
+            LayoutTabs();
         }
 
         void CancelEdit()
         {
-            if (!editMode) return;
-            ApplyLayout(cfg);
+            if (edit == EditKind.None) return;
+            ExitEdit();
+            ApplyAll(cfg);
             tiles = new List<Tile>(tilesBackup);
             RenderTiles();
-            ExitEdit();
         }
 
         void EditSave_Click(object s, RoutedEventArgs e)
@@ -193,10 +324,11 @@ namespace LiteBrowser
 
         void EditCancel_Click(object s, RoutedEventArgs e) => CancelEdit();
 
+        // Ручки: вкладки / размер плиток / смещение плиток
         void Handle_Down(object s, MouseButtonEventArgs e)
         {
-            dragStartY = e.GetPosition(this).Y;
-            dragStartVal = s == TabsHandle ? work.TabRowHeight : s == BarHandle ? work.ToolbarHeight : work.TileScale;
+            dragStartPt = e.GetPosition(RootGrid);
+            dragStartVal = s == TabsHandle ? work.TabScale : s == TilesHandle ? work.TileScale : work.TilesOffset;
             ((UIElement)s).CaptureMouse();
             e.Handled = true;
         }
@@ -204,17 +336,181 @@ namespace LiteBrowser
         void Handle_Move(object s, MouseEventArgs e)
         {
             if (!((UIElement)s).IsMouseCaptured) return;
-            double dy = e.GetPosition(this).Y - dragStartY;
-            if (s == TabsHandle) work.TabRowHeight = Math.Clamp(dragStartVal + dy, 40, 80);
-            else if (s == BarHandle) work.ToolbarHeight = Math.Clamp(dragStartVal + dy, 32, 84);
-            else work.TileScale = Math.Clamp(dragStartVal + dy / 150.0, 0.5, 4);
-            ApplyLayout(work);
+            var p = e.GetPosition(RootGrid);
+            double dx = p.X - dragStartPt.X, dy = p.Y - dragStartPt.Y;
+
+            if (s == TabsHandle)
+            {
+                string pos = work.TabPos;
+                double delta = pos == "top" ? dy : pos == "bottom" ? -dy : pos == "left" ? dx : -dx;
+                double basePx = (pos == "left" || pos == "right") ? 190 : 40;
+                work.TabScale = Math.Clamp(dragStartVal + delta / basePx, 1, 2);
+                ApplyTabScale(work);
+            }
+            else if (s == TilesHandle)
+            {
+                work.TileScale = Math.Clamp(dragStartVal + dy / 150.0, 0.5, 4);
+                ApplyTiles(work);
+            }
+            else
+            {
+                work.TilesOffset = Math.Clamp(dragStartVal + dy, 0, 600);
+                ApplyTiles(work);
+            }
         }
 
         void Handle_Up(object s, MouseButtonEventArgs e) => ((UIElement)s).ReleaseMouseCapture();
 
+        // Ручка переноса вкладок
+        void Grip_Down(object s, MouseButtonEventArgs e)
+        {
+            pendingPos = work.TabPos;
+            TabGrip.CaptureMouse();
+            e.Handled = true;
+        }
+
+        void Grip_Move(object s, MouseEventArgs e)
+        {
+            if (!TabGrip.IsMouseCaptured) return;
+            var p = e.GetPosition(RootGrid);
+            double W = RootGrid.ActualWidth, H = RootGrid.ActualHeight;
+            double dt = p.Y, db = H - p.Y, dl = p.X, dr = W - p.X;
+            double m = Math.Min(Math.Min(dt, db), Math.Min(dl, dr));
+            pendingPos = m == dt ? "top" : m == db ? "bottom" : m == dl ? "left" : "right";
+            ZoneTop.Visibility = pendingPos == "top" ? Visibility.Visible : Visibility.Collapsed;
+            ZoneBottom.Visibility = pendingPos == "bottom" ? Visibility.Visible : Visibility.Collapsed;
+            ZoneLeft.Visibility = pendingPos == "left" ? Visibility.Visible : Visibility.Collapsed;
+            ZoneRight.Visibility = pendingPos == "right" ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void Grip_Up(object s, MouseButtonEventArgs e)
+        {
+            TabGrip.ReleaseMouseCapture();
+            HideZones();
+            if (pendingPos != null && pendingPos != work.TabPos)
+            {
+                work.TabPos = pendingPos;
+                ApplyPlacement(work);
+            }
+        }
+
+        void HideZones() =>
+            ZoneTop.Visibility = ZoneBottom.Visibility = ZoneLeft.Visibility = ZoneRight.Visibility = Visibility.Collapsed;
+
+        // ---------- Окно поиска ----------
+        Point GetOrigin()
+        {
+            var src = PresentationSource.FromVisual(RootGrid);
+            if (src?.CompositionTarget == null) return new Point(Left, Top);
+            return src.CompositionTarget.TransformFromDevice.Transform(RootGrid.PointToScreen(new Point(0, 0)));
+        }
+
+        void PositionSearch()
+        {
+            if (!IsLoaded || !search.IsVisible) return;
+            var o = GetOrigin();
+            double W = RootGrid.ActualWidth, H = RootGrid.ActualHeight;
+            if (W < 10 || H < 10) return;
+            var s = Active;
+
+            double pw = Math.Clamp(W * 0.5, 260, 640);
+            pw = Math.Min(pw, Math.Max(120, W - 20));
+            search.SetWidth(pw);
+            search.UpdateLayout();
+            double w = search.ActualWidth, h = search.ActualHeight;
+
+            double x, y;
+            if (s.SearchX == null || s.SearchY == null)
+            {
+                x = (W - w) / 2;
+                y = RowTabs.ActualHeight + 4;
+            }
+            else
+            {
+                x = s.SearchX.Value * Math.Max(0, W - w);
+                y = s.SearchY.Value * Math.Max(0, H - h);
+            }
+            x = Math.Clamp(x, 0, Math.Max(0, W - w));
+            y = Math.Clamp(y, 0, Math.Max(0, H - h));
+            search.Left = o.X + x;
+            search.Top = o.Y + y;
+        }
+
+        void RecordSearchPos()
+        {
+            var o = GetOrigin();
+            double W = RootGrid.ActualWidth, H = RootGrid.ActualHeight;
+            double w = search.ActualWidth, h = search.ActualHeight;
+            double x = search.Left - o.X, y = search.Top - o.Y;
+            work.SearchX = W - w > 0 ? Math.Clamp(x / (W - w), 0, 1) : 0.5;
+            work.SearchY = H - h > 0 ? Math.Clamp(y / (H - h), 0, 1) : 0;
+            PositionSearch();
+        }
+
         // =====================================================================
-        //  Панели поверх окна (с «снимком» сайта, т.к. WebView2 всегда поверх WPF)
+        //  Прозрачность и тон интерфейса
+        // =====================================================================
+        void ApplyTransparency(AppSettings s)
+        {
+            double a = 1 - s.Transparency / 100.0;                 // 0 — прозрачно, 1 — сплошной
+            if (Wallpaper.Background != null)
+            {
+                // выбрана тема: вместо белого/серого цвета показываем обои, а ползунок меняет их прозрачность
+                tint.Color = Colors.Transparent;
+                Wallpaper.Opacity = a;
+                SetTone(false);
+                return;
+            }
+            Wallpaper.Opacity = 1;
+            Color c = s.BgColor == "white" ? Color.FromRgb(255, 255, 255) : Color.FromRgb(90, 90, 90);
+            tint.Color = Color.FromArgb((byte)Math.Round(a * 255), c.R, c.G, c.B);
+            SetTone(s.BgColor == "white" && a > 0.45);              // светлый фон — тёмные значки и текст
+        }
+
+        static void SetTone(bool light)
+        {
+            var r = Application.Current.Resources;
+            static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
+            ((SolidColorBrush)r["Fg"]).Color = light ? C("#FF1A1A1A") : Colors.White;
+            ((SolidColorBrush)r["FgDim"]).Color = light ? C("#99000000") : C("#99FFFFFF");
+            ((SolidColorBrush)r["BtnBg"]).Color = light ? C("#1A000000") : C("#26FFFFFF");
+            ((SolidColorBrush)r["BtnHover"]).Color = light ? C("#33000000") : C("#44FFFFFF");
+            ((SolidColorBrush)r["BtnPress"]).Color = light ? C("#4D000000") : C("#66FFFFFF");
+            ((SolidColorBrush)r["TabSel"]).Color = light ? C("#2E000000") : C("#40FFFFFF");
+            ((SolidColorBrush)r["PillBg"]).Color = light ? C("#EDF4F4F4") : C("#D0262626");
+        }
+
+        async void Trans_Click(object s, RoutedEventArgs e)
+        {
+            transReady = false;
+            TransSlider.Value = cfg.Transparency;
+            TransValue.Text = cfg.Transparency + "%";
+            HighlightBg();
+            transReady = true;
+            await OpenOverlay(TransPanel, false);
+        }
+
+        void TransSlider_Changed(object s, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (!transReady) return;
+            cfg.Transparency = (int)Math.Round(TransSlider.Value);
+            TransValue.Text = cfg.Transparency + "%";
+            ApplyTransparency(cfg);
+        }
+
+        void BgWhite_Click(object s, RoutedEventArgs e) { cfg.BgColor = "white"; HighlightBg(); ApplyTransparency(cfg); }
+        void BgGray_Click(object s, RoutedEventArgs e) { cfg.BgColor = "gray"; HighlightBg(); ApplyTransparency(cfg); }
+
+        void HighlightBg()
+        {
+            var on = new SolidColorBrush(Color.FromArgb(0x77, 255, 255, 255));
+            var off = new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255));
+            WhiteBtn.Background = cfg.BgColor == "white" ? on : off;
+            GrayBtn.Background = cfg.BgColor == "gray" ? on : off;
+        }
+
+        // =====================================================================
+        //  Панели поверх окна (со «снимком» сайта: WebView2 всегда выше WPF)
         // =====================================================================
         async Task OpenOverlay(FrameworkElement panel, bool dim)
         {
@@ -243,7 +539,7 @@ namespace LiteBrowser
                     catch { }
                 }
             }
-            SettingsPanel.Visibility = ThemePanel.Visibility = ExtPanel.Visibility = Visibility.Collapsed;
+            SettingsPanel.Visibility = ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility = Visibility.Collapsed;
             panel.Visibility = Visibility.Visible;
             Overlay.Background = dim ? new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0))
                                      : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
@@ -254,9 +550,10 @@ namespace LiteBrowser
         {
             if (!overlayOpen) return;
             if (ThemePanel.Visibility == Visibility.Visible) ApplyTheme(cfg);   // отмена предпросмотра темы
+            if (TransPanel.Visibility == Visibility.Visible) SaveSettings();    // прозрачность сохраняется сама
             overlayOpen = false;
             Overlay.Visibility = Visibility.Collapsed;
-            SettingsPanel.Visibility = ThemePanel.Visibility = ExtPanel.Visibility = Visibility.Collapsed;
+            SettingsPanel.Visibility = ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility = Visibility.Collapsed;
             if (snapshotActive)
             {
                 snapshotActive = false;
@@ -274,15 +571,12 @@ namespace LiteBrowser
         async void Gear_Click(object s, RoutedEventArgs e)
         {
             if (overlayOpen && SettingsPanel.Visibility == Visibility.Visible) { CloseOverlay(); return; }
-            if (editMode) CancelEdit();
+            if (edit != EditKind.None) CancelEdit();
             await OpenOverlay(SettingsPanel, true);
         }
 
-        void SizeEdit_Click(object s, RoutedEventArgs e)
-        {
-            CloseOverlay();
-            EnterEdit();
-        }
+        void SizeEdit_Click(object s, RoutedEventArgs e) { CloseOverlay(); EnterEdit(EditKind.Size); }
+        void PlaceEdit_Click(object s, RoutedEventArgs e) { CloseOverlay(); EnterEdit(EditKind.Place); }
 
         // =====================================================================
         //  Тема
@@ -335,7 +629,7 @@ namespace LiteBrowser
                 var btn = new Button
                 {
                     Content = sp, Width = 84, Height = 84, Margin = new Thickness(5),
-                    Style = (Style)FindResource("SqBtn"),
+                    Style = (Style)FindResource("PnlBtn"),
                     Background = new SolidColorBrush(selected ? Color.FromArgb(0x66, 255, 255, 255) : Color.FromArgb(0x26, 255, 255, 255))
                 };
                 btn.Click += (_, _) => PickTheme(id);
@@ -379,21 +673,25 @@ namespace LiteBrowser
                     try
                     {
                         if (s.CustomWallpaper != null && File.Exists(s.CustomWallpaper))
-                        {
-                            var bi = new BitmapImage();
-                            bi.BeginInit();
-                            bi.CacheOption = BitmapCacheOption.OnLoad;
-                            bi.DecodePixelWidth = 1920;           // экономим память
-                            bi.UriSource = new Uri(s.CustomWallpaper);
-                            bi.EndInit();
-                            bi.Freeze();
-                            b = new ImageBrush(bi) { Stretch = Stretch.UniformToFill };
-                        }
+                            b = new ImageBrush(LoadImage(s.CustomWallpaper, 1920)) { Stretch = Stretch.UniformToFill };
                     }
                     catch { }
                     break;
             }
             Wallpaper.Background = b;
+            ApplyTransparency(s);
+        }
+
+        static BitmapImage LoadImage(string path, int decodeWidth)
+        {
+            var bi = new BitmapImage();
+            bi.BeginInit();
+            bi.CacheOption = BitmapCacheOption.OnLoad;
+            bi.DecodePixelWidth = decodeWidth;
+            bi.UriSource = new Uri(path);
+            bi.EndInit();
+            bi.Freeze();
+            return bi;
         }
 
         // =====================================================================
@@ -418,7 +716,7 @@ namespace LiteBrowser
         async void Ext_Click(object s, RoutedEventArgs e)
         {
             if (overlayOpen && ExtPanel.Visibility == Visibility.Visible) { CloseOverlay(); return; }
-            if (editMode) CancelEdit();
+            if (edit != EditKind.None) CancelEdit();
             await OpenOverlay(ExtPanel, false);
             await RefreshExtensions();
         }
@@ -456,7 +754,7 @@ namespace LiteBrowser
             var toggle = new Button
             {
                 Content = x.IsEnabled ? "Вкл" : "Выкл", Width = 54, Height = 30,
-                Style = (Style)FindResource("SqBtn"),
+                Style = (Style)FindResource("PnlBtn"),
                 Background = new SolidColorBrush(x.IsEnabled ? Color.FromArgb(0x99, 60, 170, 90) : Color.FromArgb(0x33, 255, 255, 255))
             };
             toggle.Click += async (_, _) =>
@@ -467,7 +765,7 @@ namespace LiteBrowser
             Grid.SetColumn(toggle, 1);
             row.Children.Add(toggle);
 
-            var del = new Button { Content = "✕", FontSize = 11, Width = 30, Height = 30, Margin = new Thickness(6, 0, 0, 0), Style = (Style)FindResource("SqBtn") };
+            var del = new Button { Content = "✕", FontSize = 11, Width = 30, Height = 30, Margin = new Thickness(6, 0, 0, 0), Style = (Style)FindResource("PnlBtn") };
             del.Click += async (_, _) =>
             {
                 try { await x.RemoveAsync(); } catch (Exception ex) { ExtStatus.Text = ex.Message; }
@@ -550,20 +848,22 @@ namespace LiteBrowser
 
             tab.TitleText = new TextBlock
             {
-                Text = "Новая вкладка", Foreground = Brushes.White,
+                Text = "Новая вкладка",
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 4, 0)
             };
+            tab.TitleText.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+
+            var xIcon = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M0,0 L8,8 M8,0 L0,8"), StrokeThickness = 1.3,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+            };
+            xIcon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Fg");
             var close = new Button
             {
                 Width = 22, Height = 22, Margin = new Thickness(0, 0, 5, 0),
-                Style = (Style)FindResource("SqBtn"),
-                Content = new System.Windows.Shapes.Path
-                {
-                    Data = Geometry.Parse("M0,0 L8,8 M8,0 L0,8"),
-                    Stroke = Brushes.White, StrokeThickness = 1.3,
-                    StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
-                }
+                Style = (Style)FindResource("SqBtn"), Content = xIcon
             };
             close.Click += (_, _) => CloseTab(tab);
 
@@ -615,9 +915,34 @@ namespace LiteBrowser
         void LayoutTabs()
         {
             if (tabs.Count == 0) return;
-            double avail = Math.Max(120, ActualWidth / tabsT.ScaleX - 290);
-            double w = Math.Clamp(avail / tabs.Count - 4, 60, 170);
-            foreach (var t in tabs) t.Header.Width = w;
+            string pos = Active.TabPos;
+            bool vertical = pos == "left" || pos == "right";
+            double scale = Math.Max(1, tabsT.ScaleX);
+
+            double w = 170;
+            if (!vertical)
+            {
+                double reserved = pos == "top" ? 330 : 120;
+                double avail = Math.Max(120, ActualWidth / scale - reserved);
+                w = Math.Clamp(avail / tabs.Count - 4, 60, 170);
+            }
+
+            foreach (var t in tabs)
+            {
+                t.Header.Height = 32;
+                if (vertical)
+                {
+                    t.Header.Width = double.NaN;
+                    t.Header.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    t.Header.Margin = new Thickness(0, 0, 0, 4);
+                }
+                else
+                {
+                    t.Header.Width = w;
+                    t.Header.HorizontalAlignment = HorizontalAlignment.Left;
+                    t.Header.Margin = new Thickness(0, 0, 4, 0);
+                }
+            }
         }
 
         void Select(BrowserTab tab)
@@ -625,21 +950,20 @@ namespace LiteBrowser
             CloseOverlay();
             if (current != null && current != tab) HideView(current);
             current = tab;
+            var sel = (Brush)Application.Current.Resources["TabSel"];
             foreach (var t in tabs)
-                t.Header.Background = t == tab
-                    ? new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255))
-                    : Brushes.Transparent;
+                t.Header.Background = t == tab ? sel : Brushes.Transparent;
             ShowView(tab);
         }
 
         void ShowView(BrowserTab tab)
         {
-            if (editMode && tab.View != null) CancelEdit();
+            if (edit != EditKind.None && tab.View != null) CancelEdit();
 
             if (tab.View == null)
             {
                 StartPage.Visibility = Visibility.Visible;
-                Omni.Text = "";
+                search.Text = "";
             }
             else
             {
@@ -650,7 +974,7 @@ namespace LiteBrowser
                 {
                     if (c.IsSuspended) c.Resume();
                     c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
-                    Omni.Text = tab.View.Source?.ToString() ?? "";
+                    search.Text = tab.View.Source?.ToString() ?? "";
                 }
             }
             UpdateNav();
@@ -683,7 +1007,7 @@ namespace LiteBrowser
             c.Settings.IsPasswordAutosaveEnabled = false;
             c.Settings.IsGeneralAutofillEnabled = false;
 
-            c.SourceChanged += (_, _) => { if (tab == current) Omni.Text = v.Source?.ToString() ?? ""; };
+            c.SourceChanged += (_, _) => { if (tab == current) search.Text = v.Source?.ToString() ?? ""; };
             c.DocumentTitleChanged += (_, _) => tab.TitleText.Text = c.DocumentTitle;
             c.HistoryChanged += (_, _) => { if (tab == current) UpdateNav(); };
             c.NewWindowRequested += (_, e) => { e.Handled = true; NewTab(e.Uri); };
@@ -751,7 +1075,8 @@ namespace LiteBrowser
             TilesPanel.Children.Clear();
             foreach (var t in tiles) TilesPanel.Children.Add(MakeTile(t));
 
-            var plus = new TextBlock { Text = "+", FontSize = 34, Foreground = Brushes.White };
+            var plus = new TextBlock { Text = "+", FontSize = 34 };
+            plus.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
             var add = new Button
             {
                 Content = plus, Width = 104, Height = 104, Margin = new Thickness(8),
@@ -760,45 +1085,66 @@ namespace LiteBrowser
             add.Click += (_, _) =>
             {
                 var t = AskTile();
-                if (t != null) { tiles.Add(t); if (!editMode) SaveTiles(); RenderTiles(); }
+                if (t != null) { tiles.Add(t); if (edit == EditKind.None) SaveTiles(); RenderTiles(); }
             };
             TilesPanel.Children.Add(add);
         }
 
         Button MakeTile(Tile t)
         {
-            var letter = new TextBlock
+            FrameworkElement iconElement;
+            TextBlock? letter = null;
+
+            if (t.Icon != null && File.Exists(t.Icon))
             {
-                Text = (t.Name.Length > 0 ? char.ToUpper(t.Name[0]) : '?').ToString(),
-                FontSize = 26, Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            };
-            var icon = new Image { Width = 32, Height = 32 };
-            try
-            {
-                string host = new Uri(Normalize(t.Url)).Host;
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.UriSource = new Uri($"https://www.google.com/s2/favicons?domain={host}&sz=64");
-                bmp.EndInit();
-                icon.Source = bmp;
-                if (!bmp.IsDownloading) letter.Visibility = Visibility.Collapsed;
-                bmp.DownloadCompleted += (_, _) => letter.Visibility = Visibility.Collapsed;
+                // своя иконка (квадратная картинка)
+                iconElement = new Border
+                {
+                    Width = 48, Height = 48, CornerRadius = new CornerRadius(10),
+                    Background = new ImageBrush(LoadImage(t.Icon, 128)) { Stretch = Stretch.UniformToFill }
+                };
             }
-            catch { }
-
-            var iconBox = new Grid { Width = 44, Height = 44 };
-            iconBox.Children.Add(letter);
-            iconBox.Children.Add(icon);
-
-            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            panel.Children.Add(iconBox);
-            panel.Children.Add(new TextBlock
+            else
             {
-                Text = t.Name, Foreground = Brushes.White, FontSize = 12,
+                letter = new TextBlock
+                {
+                    Text = (t.Name.Length > 0 ? char.ToUpper(t.Name[0]) : '?').ToString(),
+                    FontSize = 26,
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                letter.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+                var icon = new Image { Width = 32, Height = 32 };
+                try
+                {
+                    string host = new Uri(Normalize(t.Url)).Host;
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.UriSource = new Uri($"https://www.google.com/s2/favicons?domain={host}&sz=64");
+                    bmp.EndInit();
+                    icon.Source = bmp;
+                    var l = letter;
+                    if (!bmp.IsDownloading) l.Visibility = Visibility.Collapsed;
+                    bmp.DownloadCompleted += (_, _) => l.Visibility = Visibility.Collapsed;
+                }
+                catch { }
+                var box = new Grid { Width = 44, Height = 44 };
+                box.Children.Add(letter);
+                box.Children.Add(icon);
+                iconElement = box;
+            }
+
+            var label = new TextBlock
+            {
+                Text = t.Name, FontSize = 12,
                 Margin = new Thickness(6, 6, 6, 0), MaxWidth = 92,
                 TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
-            });
+            };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+
+            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            iconElement.HorizontalAlignment = HorizontalAlignment.Center;
+            panel.Children.Add(iconElement);
+            panel.Children.Add(label);
 
             var btn = new Button
             {
@@ -807,15 +1153,15 @@ namespace LiteBrowser
             };
             btn.Click += (_, _) =>
             {
-                if (editMode) return;
+                if (edit != EditKind.None) return;
                 if (current != null) _ = Navigate(current, t.Url);
             };
 
-            // перетаскивание для смены мест (в режиме «Размер, место»)
+            // перетаскивание для смены мест (в режимах «Размер» и «Место»)
             btn.PreviewMouseLeftButtonDown += (_, e) => tileDragStart = e.GetPosition(null);
             btn.PreviewMouseMove += (_, e) =>
             {
-                if (!editMode || e.LeftButton != MouseButtonState.Pressed) return;
+                if (edit == EditKind.None || e.LeftButton != MouseButtonState.Pressed) return;
                 var p = e.GetPosition(null);
                 if (Math.Abs(p.X - tileDragStart.X) > 6 || Math.Abs(p.Y - tileDragStart.Y) > 6)
                     DragDrop.DoDragDrop(btn, new DataObject("lbtile", t), DragDropEffects.Move);
@@ -832,29 +1178,94 @@ namespace LiteBrowser
                 }
             };
 
+            // правая кнопка: изменить иконку / удалить
             var menu = new ContextMenu();
+            var chIcon = new MenuItem { Header = "Изменить иконку" };
+            chIcon.Click += (_, _) =>
+            {
+                var path = PickIcon(this);
+                if (path == null) return;
+                int idx = tiles.IndexOf(t);
+                if (idx < 0) return;
+                tiles[idx] = t with { Icon = path };
+                if (edit == EditKind.None) SaveTiles();
+                RenderTiles();
+            };
             var del = new MenuItem { Header = "Удалить" };
-            del.Click += (_, _) => { tiles.Remove(t); if (!editMode) SaveTiles(); RenderTiles(); };
+            del.Click += (_, _) => { tiles.Remove(t); if (edit == EditKind.None) SaveTiles(); RenderTiles(); };
+            menu.Items.Add(chIcon);
             menu.Items.Add(del);
             btn.ContextMenu = menu;
             return btn;
+        }
+
+        // Выбор квадратной картинки через проводник
+        string? PickIcon(Window owner)
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog
+            {
+                Title = "Выберите картинку для иконки",
+                Filter = "Изображения|*.png;*.jpg;*.jpeg;*.bmp|Все файлы|*.*"
+            };
+            if (dlg.ShowDialog() != true) return null;
+            try
+            {
+                var f = BitmapFrame.Create(new Uri(dlg.FileName), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                if (f.PixelWidth != f.PixelHeight)
+                {
+                    MessageBox.Show(owner,
+                        $"Нужна квадратная картинка: ширина и высота в пикселях должны быть одинаковыми (сейчас {f.PixelWidth}×{f.PixelHeight}).",
+                        "Иконка", MessageBoxButton.OK, MessageBoxImage.Information);
+                    return null;
+                }
+                string dir = Path.Combine(DataDir, "icons");
+                Directory.CreateDirectory(dir);
+                string dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + Path.GetExtension(dlg.FileName));
+                File.Copy(dlg.FileName, dest, true);
+                return dest;
+            }
+            catch
+            {
+                MessageBox.Show(owner, "Не удалось открыть эту картинку.", "Иконка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
         }
 
         Tile? AskTile()
         {
             var w = new Window
             {
-                Title = "Добавить сайт", Width = 340, Height = 250, Owner = this,
+                Title = "Добавить сайт", Width = 340, Height = 410, Owner = this,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
                 Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)), Foreground = Brushes.White
             };
             var name = new TextBox { Style = (Style)FindResource("InputBox"), Height = 32, Margin = new Thickness(0, 0, 0, 12) };
-            var url = new TextBox { Style = (Style)FindResource("InputBox"), Height = 32, Margin = new Thickness(0, 0, 0, 16) };
+            var url = new TextBox { Style = (Style)FindResource("InputBox"), Height = 32, Margin = new Thickness(0, 0, 0, 12) };
+
+            string? icon = null;
+            var iconBtn = new Button
+            {
+                Width = 76, Height = 76, HorizontalAlignment = HorizontalAlignment.Left,
+                Margin = new Thickness(0, 0, 0, 16), Style = (Style)FindResource("PnlBtn"),
+                Content = new TextBlock { Text = "+", FontSize = 34, Foreground = Brushes.White }
+            };
+            iconBtn.Click += (_, _) =>
+            {
+                var p = PickIcon(w);
+                if (p == null) return;
+                icon = p;
+                iconBtn.Content = new Border
+                {
+                    Width = 62, Height = 62, CornerRadius = new CornerRadius(10),
+                    Background = new ImageBrush(LoadImage(p, 128)) { Stretch = Stretch.UniformToFill }
+                };
+            };
+
             var ok = new Button
             {
                 Content = "Добавить", Height = 36, IsDefault = true,
-                Style = (Style)FindResource("SqBtn"), Background = new SolidColorBrush(Color.FromRgb(60, 60, 60))
+                Style = (Style)FindResource("PnlBtn"), Background = new SolidColorBrush(Color.FromRgb(60, 60, 60))
             };
 
             Tile? result = null;
@@ -864,7 +1275,7 @@ namespace LiteBrowser
                 string full = Normalize(url.Text);
                 string n = name.Text.Trim();
                 if (n.Length == 0) { try { n = new Uri(full).Host.Replace("www.", ""); } catch { n = "Сайт"; } }
-                result = new Tile(n, full);
+                result = new Tile(n, full, icon);
                 w.Close();
             };
 
@@ -873,6 +1284,8 @@ namespace LiteBrowser
             sp.Children.Add(name);
             sp.Children.Add(new TextBlock { Text = "Адрес сайта (например, youtube.com)", Margin = new Thickness(0, 0, 0, 4) });
             sp.Children.Add(url);
+            sp.Children.Add(new TextBlock { Text = "Иконка (квадратная картинка, необязательно)", Margin = new Thickness(0, 0, 0, 4) });
+            sp.Children.Add(iconBtn);
             sp.Children.Add(ok);
             w.Content = sp;
             w.Loaded += (_, _) => name.Focus();
@@ -893,20 +1306,6 @@ namespace LiteBrowser
         void Fwd_Click(object s, RoutedEventArgs e) { if (current?.View?.CoreWebView2?.CanGoForward == true) current.View.CoreWebView2.GoForward(); }
         void Reload_Click(object s, RoutedEventArgs e) => current?.View?.CoreWebView2?.Reload();
 
-        void Omni_TextChanged(object s, TextChangedEventArgs e) =>
-            OmniHint.Visibility = string.IsNullOrEmpty(Omni.Text) ? Visibility.Visible : Visibility.Collapsed;
-
-        void Omni_GotFocus(object s, KeyboardFocusChangedEventArgs e) => Omni.SelectAll();
-
-        void Omni_KeyDown(object s, KeyEventArgs e)
-        {
-            if (e.Key == Key.Enter && current != null && Omni.Text.Trim().Length > 0)
-            {
-                _ = Navigate(current, Omni.Text);
-                e.Handled = true;
-            }
-        }
-
         void Window_PreviewKeyDown(object s, KeyEventArgs e)
         {
             if (e.Key == Key.Escape)
@@ -918,7 +1317,7 @@ namespace LiteBrowser
             {
                 if (e.Key == Key.T) { NewTab(); e.Handled = true; }
                 else if (e.Key == Key.W && current != null) { CloseTab(current); e.Handled = true; }
-                else if (e.Key == Key.L) { Omni.Focus(); e.Handled = true; }
+                else if (e.Key == Key.L) { search.FocusBox(); e.Handled = true; }
                 else if (e.Key == Key.R) { Reload_Click(s, e); e.Handled = true; }
             }
             else if (e.Key == Key.F5) { Reload_Click(s, e); e.Handled = true; }
@@ -926,7 +1325,7 @@ namespace LiteBrowser
     }
 
     // =========================================================================
-    //  Встроенные обои, нарисованные кодом (никаких файлов не нужно)
+    //  Встроенные обои, нарисованные кодом (файлы не нужны)
     // =========================================================================
     public static class Wallpapers
     {
