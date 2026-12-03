@@ -369,7 +369,7 @@ namespace LiteBrowser
         //  Загрузки
         // =====================================================================
         readonly List<DownloadItem> downloads = new();
-        static readonly string DownloadsFile = Path.Combine(DataDir, "downloads.json");
+        static string DownloadsFile => Path.Combine(DataDir, "downloads.json");
         DateTime lastDlRender = DateTime.MinValue;
 
         void LoadDownloads()
