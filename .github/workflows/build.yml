@@ -1,9 +1,5 @@
 name: Build LiteBrowser
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [ main, master ]
+on: push
 
 jobs:
   build:
@@ -13,18 +9,17 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: 8.0.x
 
       - name: Publish
-        run: >
-          dotnet publish LiteBrowser.csproj -c Release -r win-x64
-          --self-contained true
-          -p:PublishSingleFile=true
-          -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true
-          -o out
+        shell: pwsh
+        run: |
+          $proj = (Get-ChildItem -Recurse -Filter LiteBrowser.csproj | Select-Object -First 1).FullName
+          dotnet publish $proj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish
+          Get-ChildItem publish
 
       - uses: actions/upload-artifact@v4
         with:
           name: LiteBrowser-exe
-          path: out/LiteBrowser.exe
+          path: publish/LiteBrowser.exe
