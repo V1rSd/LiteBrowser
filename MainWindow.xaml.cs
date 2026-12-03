@@ -504,14 +504,14 @@ namespace LiteBrowser
         {
             var r = Application.Current.Resources;
             static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
-            ((SolidColorBrush)r["Fg"]).Color = light ? C("#FF1A1A1A") : Colors.White;
-            ((SolidColorBrush)r["FgDim"]).Color = light ? C("#99000000") : C("#99FFFFFF");
-            ((SolidColorBrush)r["BtnBg"]).Color = light ? C("#1A000000") : C("#26FFFFFF");
-            ((SolidColorBrush)r["BtnHover"]).Color = light ? C("#33000000") : C("#44FFFFFF");
-            ((SolidColorBrush)r["BtnPress"]).Color = light ? C("#4D000000") : C("#66FFFFFF");
-            ((SolidColorBrush)r["TabSel"]).Color = light ? C("#2E000000") : C("#40FFFFFF");
-            ((SolidColorBrush)r["PillBg"]).Color = light ? C("#EDF4F4F4") : C("#D0262626");
-            ((SolidColorBrush)r["SugBg"]).Color = light ? C("#F7FFFFFF") : C("#DC3A3A3A");
+            r["Fg"] = new SolidColorBrush(light ? C("#FF1A1A1A") : Colors.White);
+            r["FgDim"] = new SolidColorBrush(light ? C("#99000000") : C("#99FFFFFF"));
+            r["BtnBg"] = new SolidColorBrush(light ? C("#1A000000") : C("#26FFFFFF"));
+            r["BtnHover"] = new SolidColorBrush(light ? C("#33000000") : C("#44FFFFFF"));
+            r["BtnPress"] = new SolidColorBrush(light ? C("#4D000000") : C("#66FFFFFF"));
+            r["TabSel"] = new SolidColorBrush(light ? C("#2E000000") : C("#40FFFFFF"));
+            r["PillBg"] = new SolidColorBrush(light ? C("#EDF4F4F4") : C("#D0262626"));
+            r["SugBg"] = new SolidColorBrush(light ? C("#F7FFFFFF") : C("#DC3A3A3A"));
         }
 
         async void Trans_Click(object s, RoutedEventArgs e)
