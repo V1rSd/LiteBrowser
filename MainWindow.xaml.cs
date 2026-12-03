@@ -36,6 +36,10 @@ namespace LiteBrowser
         public int Transparency { get; set; } = 50;        // 0..100
         public string BgColor { get; set; } = "gray";      // gray | white
 
+        public bool SuggestEnabled { get; set; } = true;    // подсказки в поиске (по умолчанию включены)
+        public bool AnimTabs { get; set; }                  // анимации (по умолчанию выключены)
+        public bool AnimSuggest { get; set; }
+        public bool AnimMusic { get; set; }
         public bool MusicEnabled { get; set; }              // по умолчанию выключено
         public bool MusicOverSites { get; set; }
         public bool MusicOverApps { get; set; }
@@ -116,6 +120,7 @@ namespace LiteBrowser
             search.Resized += () => { if (edit == EditKind.Size && work.SearchX != null) RecordSearchPos(); };
             search.ScaleDragged += v => { work.SearchScale = v; search.SetScale(v); };
 
+            ApplyFlags();
             Loaded += OnLoaded;
             Closed += (_, _) =>
             {
@@ -445,7 +450,7 @@ namespace LiteBrowser
             pw = Math.Min(pw, Math.Max(120, W - 20));
             search.SetWidth(pw);
             search.UpdateLayout();
-            double w = search.ActualWidth, h = search.ActualHeight;
+            double w = search.ActualWidth, h = search.LayoutHeight;
 
             double x, y;
             if (s.SearchX == null || s.SearchY == null)
@@ -468,7 +473,7 @@ namespace LiteBrowser
         {
             var o = GetOrigin();
             double W = RootGrid.ActualWidth, H = RootGrid.ActualHeight;
-            double w = search.ActualWidth, h = search.ActualHeight;
+            double w = search.ActualWidth, h = search.LayoutHeight;
             double x = search.Left - o.X, y = search.Top - o.Y;
             work.SearchX = W - w > 0 ? Math.Clamp(x / (W - w), 0, 1) : 0.5;
             work.SearchY = H - h > 0 ? Math.Clamp(y / (H - h), 0, 1) : 0;
@@ -506,6 +511,7 @@ namespace LiteBrowser
             ((SolidColorBrush)r["BtnPress"]).Color = light ? C("#4D000000") : C("#66FFFFFF");
             ((SolidColorBrush)r["TabSel"]).Color = light ? C("#2E000000") : C("#40FFFFFF");
             ((SolidColorBrush)r["PillBg"]).Color = light ? C("#EDF4F4F4") : C("#D0262626");
+            ((SolidColorBrush)r["SugBg"]).Color = light ? C("#F7FFFFFF") : C("#DC3A3A3A");
         }
 
         async void Trans_Click(object s, RoutedEventArgs e)
@@ -914,6 +920,7 @@ namespace LiteBrowser
 
             tabs.Add(tab);
             TabStrip.Children.Add(tab.Header);
+            if (cfg.AnimTabs) AnimateTabIn(tab.Header);
             LayoutTabs();
             Select(tab);
 
@@ -925,7 +932,7 @@ namespace LiteBrowser
         {
             int i = tabs.IndexOf(tab);
             tabs.Remove(tab);
-            TabStrip.Children.Remove(tab.Header);
+            RemoveHeader(tab.Header);
             if (tab.View != null)
             {
                 ViewHost.Children.Remove(tab.View);

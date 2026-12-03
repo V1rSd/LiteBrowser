@@ -52,11 +52,13 @@ namespace LiteBrowser
         public double Pos, Dur, Volume = 0.8;
         public string Status = "";
         public Action<MusicItem>? OpenExternal;
+        public bool FadeEnabled;                    // плавное включение/выключение/переключение
 
         public event Action? Changed;
         public event Action? Ticked;
 
         WebView2? view;
+        int fadeGen;
         Task<bool>? initTask;
         int loadedIdx = -1;
         DateTime loadedAt = DateTime.MinValue;
@@ -211,6 +213,8 @@ namespace LiteBrowser
         {
             if (i < 0 || i >= Items.Count) return;
             var it = Items[i];
+            bool wasPlaying = Playing && loadedIdx >= 0;
+            fadeGen++;
             Index = i;
             Pos = 0;
             Dur = it.Duration;
@@ -233,12 +237,23 @@ namespace LiteBrowser
                 Changed?.Invoke();
                 return;
             }
+
+            int v = (int)Math.Round(Volume * 100);
+
+            // плавное переключение: сначала приглушаем текущий трек
+            if (FadeEnabled && wasPlaying)
+            {
+                Changed?.Invoke();
+                if (!await Fade(v, 0, 300)) return;
+            }
+
             loadedIdx = i;
             Playing = true;
             loadedAt = DateTime.UtcNow;
-            int v = (int)Math.Round(Volume * 100);
-            await Js($"lb.load({Q(it.Provider)},{Q(it.Id)},{v})");
+            int start = FadeEnabled ? 0 : v;
+            await Js($"lb.load({Q(it.Provider)},{Q(it.Id)},{start})");
             Changed?.Invoke();
+            if (FadeEnabled) await Fade(0, v, 600, true);
         }
 
         public async Task Toggle()
@@ -246,9 +261,40 @@ namespace LiteBrowser
             if (Items.Count == 0) return;
             if (Index < 0) Index = 0;
             if (loadedIdx != Index) { await PlayIndex(Index); return; }
-            if (Playing) { Playing = false; await Js("lb.pause()"); }
-            else { Playing = true; loadedAt = DateTime.UtcNow; await Js("lb.play()"); }
-            Changed?.Invoke();
+
+            int v = (int)Math.Round(Volume * 100);
+            if (Playing)
+            {
+                Playing = false;
+                Changed?.Invoke();
+                if (FadeEnabled && !await Fade(v, 0, 350)) return;
+                await Js("lb.pause()");
+                if (FadeEnabled) await Js($"lb.vol({v})");
+            }
+            else
+            {
+                Playing = true;
+                loadedAt = DateTime.UtcNow;
+                Changed?.Invoke();
+                if (FadeEnabled) await Js("lb.raw(0)");
+                await Js("lb.play()");
+                if (FadeEnabled) await Fade(0, v, 450, true);
+            }
+        }
+
+        // плавное изменение громкости (false — если его перебила другая команда)
+        async Task<bool> Fade(double from, double to, int ms, bool commit = false)
+        {
+            int gen = ++fadeGen;
+            int steps = Math.Max(1, ms / 40);
+            for (int i = 1; i <= steps; i++)
+            {
+                if (gen != fadeGen) return false;
+                int v = (int)Math.Round(from + (to - from) * i / steps);
+                await Js(i == steps && commit ? $"lb.vol({v})" : $"lb.raw({v})");
+                await Task.Delay(ms / steps);
+            }
+            return gen == fadeGen;
         }
 
         public async Task Pause()
@@ -498,6 +544,9 @@ var lb={
     if(prov==='yt'&&yt&&yt.seekTo)yt.seekTo(s,true);
     else if(prov==='sp'&&sp)sp.seek(s);
     else if(prov==='sc'&&sc)sc.seekTo(s*1000);}catch(e){}},
+  raw:function(v){try{
+    if(yt&&yt.setVolume)yt.setVolume(v);
+    if(sc)sc.setVolume(v);}catch(e){}},
   vol:function(v){vol=v;try{
     if(yt&&yt.setVolume)yt.setVolume(v);
     if(sc)sc.setVolume(v);}catch(e){}}

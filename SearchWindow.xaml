@@ -20,6 +20,12 @@
       </Grid>
     </Border>
 
+    <!-- Подсказки (чуть светлее строки поиска) -->
+    <Border x:Name="Sug" Visibility="Collapsed" Width="600" Margin="0,4,0,0" Padding="4"
+            CornerRadius="12" Background="{DynamicResource SugBg}">
+      <StackPanel x:Name="SugList"/>
+    </Border>
+
     <!-- Ручка размера (только в режиме «Размер»): тянуть вниз/вверх -->
     <Border x:Name="Grip" Visibility="Collapsed" Width="160" Height="20"
             HorizontalAlignment="Center" Background="#01000000" Cursor="SizeNS"

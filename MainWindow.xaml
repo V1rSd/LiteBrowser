@@ -185,7 +185,8 @@
         <StackPanel>
           <TextBlock Text="Настройки" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
           <Button Content="Кастомизация" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Custom_Click"/>
-          <Button Content="Музыка" Height="48" Style="{StaticResource PnlBtn}" Click="MusicSet_Click"/>
+          <Button Content="Музыка" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="MusicSet_Click"/>
+          <Button Content="Поиск" Height="48" Style="{StaticResource PnlBtn}" Click="SearchSet_Click"/>
         </StackPanel>
       </Border>
 
@@ -198,7 +199,8 @@
           <Button Content="Размер" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="SizeEdit_Click"/>
           <Button Content="Место" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="PlaceEdit_Click"/>
           <Button Content="Тема" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Theme_Click"/>
-          <Button Content="Прозрачность" Height="48" Style="{StaticResource PnlBtn}" Click="Trans_Click"/>
+          <Button Content="Прозрачность" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Trans_Click"/>
+          <Button Content="Анимации" Height="48" Style="{StaticResource PnlBtn}" Click="Anim_Click"/>
         </StackPanel>
       </Border>
 
@@ -311,6 +313,76 @@
           <ScrollViewer MaxHeight="318" VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="DlList"/>
           </ScrollViewer>
+        </StackPanel>
+      </Border>
+
+      <!-- Настройки: Поиск -->
+      <Border x:Name="SearchSetPanel" Visibility="Collapsed" Width="360"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#F0242424">
+        <StackPanel>
+          <TextBlock Text="Поиск" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <Grid Margin="0,0,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Подсказки" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="SugToggle_Click">
+              <Path x:Name="TickSug" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Кастомизация: Анимации -->
+      <Border x:Name="AnimPanel" Visibility="Collapsed" Width="360"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#F0242424">
+        <StackPanel>
+          <TextBlock Text="Анимации" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Вкладки" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="AnimTabs_Click">
+              <Path x:Name="TickAnimTabs" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+          <Grid Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Подсказки" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="AnimSug_Click">
+              <Path x:Name="TickAnimSug" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+          <Grid Margin="0,0,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Музыка" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="AnimMusic_Click">
+              <Path x:Name="TickAnimMusic" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
         </StackPanel>
       </Border>
 

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 
 namespace LiteBrowser
@@ -19,6 +20,8 @@ namespace LiteBrowser
 
         MusicEngine? eng;
         readonly ScaleTransform scaleT = new(1, 1);
+        readonly TranslateTransform shiftT = new(0, 0);
+        bool hiding;
         readonly Dictionary<string, BitmapImage> thumbs = new();
         double scale = 1, gripStartY, gripStartScale;
         bool moveAnywhere;
@@ -29,6 +32,7 @@ namespace LiteBrowser
         {
             InitializeComponent();
             Root.LayoutTransform = scaleT;
+            Root.RenderTransform = shiftT;
 
             Progress.Changed += f => { if (eng != null && eng.Dur > 0) TimeLeft.Text = Fmt(eng.Dur * f); };
             Progress.Committed += f => { if (eng != null) _ = eng.Seek(f); };
@@ -52,6 +56,53 @@ namespace LiteBrowser
             e.Ticked += UpdateProgress;
             VolumeSlider.Value = e.Volume;
             Refresh();
+        }
+
+        // ---------- плавное появление / скрытие ----------
+        public bool IsHiding => hiding;
+
+        public void ResetVisual()
+        {
+            hiding = false;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            shiftT.BeginAnimation(TranslateTransform.XProperty, null);
+            shiftT.X = 0;
+        }
+
+        public void PrepareIn()
+        {
+            hiding = false;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 0;
+            shiftT.BeginAnimation(TranslateTransform.XProperty, null);
+            shiftT.X = 24;
+        }
+
+        public void AnimateIn()
+        {
+            hiding = false;
+            var d = TimeSpan.FromMilliseconds(230);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            BeginAnimation(OpacityProperty, new DoubleAnimation(Opacity, 1, d) { EasingFunction = ease });
+            shiftT.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shiftT.X, 0, d) { EasingFunction = ease });
+        }
+
+        public void AnimateOut(Action done)
+        {
+            if (hiding) return;
+            hiding = true;
+            var d = TimeSpan.FromMilliseconds(190);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var fade = new DoubleAnimation(Opacity, 0, d) { EasingFunction = ease };
+            fade.Completed += (_, _) =>
+            {
+                if (!hiding) return;
+                hiding = false;
+                done();
+            };
+            BeginAnimation(OpacityProperty, fade);
+            shiftT.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(shiftT.X, 24, d) { EasingFunction = ease });
         }
 
         public void SetScale(double s)

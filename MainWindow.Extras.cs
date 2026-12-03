@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using Microsoft.Web.WebView2.Core;
 
 namespace LiteBrowser
@@ -39,7 +40,7 @@ namespace LiteBrowser
         {
             SettingsPanel.Visibility = CustomPanel.Visibility = MusicSetPanel.Visibility =
                 ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility =
-                DownloadPanel.Visibility = Visibility.Collapsed;
+                DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility = Visibility.Collapsed;
         }
 
         async void Custom_Click(object s, RoutedEventArgs e) => await OpenOverlay(CustomPanel, true);
@@ -66,6 +67,7 @@ namespace LiteBrowser
             music.Shuffle = cfg.MusicShuffle;
             music.Repeat = cfg.MusicRepeat;
             music.OpenExternal = it => NewTab(it.Url);
+            music.FadeEnabled = cfg.AnimMusic;
 
             mBtn = new MusicButtonWindow();
             mPanel = new MusicPanelWindow();
@@ -123,7 +125,8 @@ namespace LiteBrowser
                 if (mBtn != null)
                 {
                     mBtn.Hide();
-                    mPanel!.Hide();
+                    mPanel!.ResetVisual();
+                    mPanel.Hide();
                     if (music != null) _ = music.Pause();
                 }
                 return;
@@ -135,7 +138,21 @@ namespace LiteBrowser
             bool showPanel = visible && (mPanelOpen || edit != EditKind.None);
 
             if (visible) { if (!mBtn!.IsVisible) mBtn.Show(); } else mBtn!.Hide();
-            if (showPanel) { if (!mPanel!.IsVisible) mPanel.Show(); } else mPanel!.Hide();
+            bool anim = cfg.AnimMusic;
+            if (showPanel)
+            {
+                if (!mPanel!.IsVisible)
+                {
+                    if (anim) { mPanel.PrepareIn(); mPanel.Show(); mPanel.AnimateIn(); }
+                    else { mPanel.ResetVisual(); mPanel.Show(); }
+                }
+                else if (mPanel.IsHiding) mPanel.AnimateIn();   // скрытие отменено
+            }
+            else if (mPanel!.IsVisible)
+            {
+                if (anim) mPanel.AnimateOut(() => mPanel.Hide());
+                else { mPanel.ResetVisual(); mPanel.Hide(); }
+            }
 
             Dispatcher.BeginInvoke(new Action(PositionMusic), System.Windows.Threading.DispatcherPriority.Loaded);
         }
@@ -253,6 +270,99 @@ namespace LiteBrowser
             RefreshMusicSettings();
             ApplyMusicWindowMode();
             UpdateMusicVisibility();
+        }
+
+        // =====================================================================
+        //  Настройки: Поиск и Анимации
+        // =====================================================================
+        void ApplyFlags()
+        {
+            search.SuggestEnabled = cfg.SuggestEnabled;
+            search.AnimateSuggest = cfg.AnimSuggest;
+            if (music != null) music.FadeEnabled = cfg.AnimMusic;
+        }
+
+        async void SearchSet_Click(object s, RoutedEventArgs e)
+        {
+            RefreshSearchSettings();
+            await OpenOverlay(SearchSetPanel, true);
+        }
+
+        void RefreshSearchSettings() =>
+            TickSug.Visibility = cfg.SuggestEnabled ? Visibility.Visible : Visibility.Collapsed;
+
+        void SugToggle_Click(object s, RoutedEventArgs e)
+        {
+            cfg.SuggestEnabled = !cfg.SuggestEnabled;
+            SaveSettings();
+            RefreshSearchSettings();
+            ApplyFlags();
+        }
+
+        async void Anim_Click(object s, RoutedEventArgs e)
+        {
+            RefreshAnimSettings();
+            await OpenOverlay(AnimPanel, true);
+        }
+
+        void RefreshAnimSettings()
+        {
+            TickAnimTabs.Visibility = cfg.AnimTabs ? Visibility.Visible : Visibility.Collapsed;
+            TickAnimSug.Visibility = cfg.AnimSuggest ? Visibility.Visible : Visibility.Collapsed;
+            TickAnimMusic.Visibility = cfg.AnimMusic ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        void AnimTabs_Click(object s, RoutedEventArgs e)
+        {
+            cfg.AnimTabs = !cfg.AnimTabs;
+            SaveSettings();
+            RefreshAnimSettings();
+        }
+
+        void AnimSug_Click(object s, RoutedEventArgs e)
+        {
+            cfg.AnimSuggest = !cfg.AnimSuggest;
+            SaveSettings();
+            RefreshAnimSettings();
+            ApplyFlags();
+        }
+
+        void AnimMusic_Click(object s, RoutedEventArgs e)
+        {
+            cfg.AnimMusic = !cfg.AnimMusic;
+            SaveSettings();
+            RefreshAnimSettings();
+            ApplyFlags();
+        }
+
+        // ---------- плавные вкладки ----------
+        void AnimateTabIn(Border h)
+        {
+            var st = new ScaleTransform(0.8, 0.8);
+            h.RenderTransformOrigin = new Point(0.5, 0.5);
+            h.RenderTransform = st;
+            h.Opacity = 0;
+            var d = TimeSpan.FromMilliseconds(200);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            h.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, d) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.8, 1, d) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.8, 1, d) { EasingFunction = ease });
+        }
+
+        void RemoveHeader(Border h)
+        {
+            if (!cfg.AnimTabs) { TabStrip.Children.Remove(h); return; }
+
+            h.IsHitTestVisible = false;
+            var st = h.RenderTransform as ScaleTransform ?? new ScaleTransform(1, 1);
+            h.RenderTransformOrigin = new Point(0.5, 0.5);
+            h.RenderTransform = st;
+            var d = TimeSpan.FromMilliseconds(160);
+            var fade = new DoubleAnimation(h.Opacity, 0, d);
+            fade.Completed += (_, _) => { TabStrip.Children.Remove(h); LayoutTabs(); };
+            h.BeginAnimation(UIElement.OpacityProperty, fade);
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(st.ScaleX, 0.8, d));
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(st.ScaleY, 0.8, d));
         }
 
         // =====================================================================
