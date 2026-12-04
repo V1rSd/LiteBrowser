@@ -43,7 +43,8 @@ namespace LiteBrowser
         public List<string> BundledTried { get; set; } = new();   // предустановленные расширения, которые уже пытались поставить
 
         public bool SuggestEnabled { get; set; } = true;    // подсказки в поиске (по умолчанию включены)
-        public bool AnimTabs { get; set; }                  // анимации (по умолчанию выключены)
+        public bool AnimTabs { get; set; }                  // устарело: заменено на TabAnim
+        public string TabAnim { get; set; } = "";           // none | normal | creator | dissolve (по умолчанию none)
         public bool AnimSuggest { get; set; }
         public bool AnimMusic { get; set; }
         public bool MusicEnabled { get; set; }              // по умолчанию выключено
@@ -62,6 +63,8 @@ namespace LiteBrowser
         public string Mode { get; set; } = "perf";          // perf | quality
         public double HistoryScale { get; set; } = 1;       // 0.6..1.5
         public bool TwitchAdded { get; set; }
+        public bool PasswordManager { get; set; } = true;   // встроенный менеджер паролей Edge/WebView2
+        public DateTime LastExtCheck { get; set; }           // последняя проверка обновлений расширений
 
         public AppSettings Clone() => (AppSettings)MemberwiseClone();
     }
@@ -74,6 +77,7 @@ namespace LiteBrowser
         public string? FpScriptId;
         public string? LastUrl;       // последний адрес (для сохранения вкладок)
         public string? PendingUrl;    // вкладка восстановлена, но ещё не загружена
+        public string? AllowedFile;   // file:-адрес, введённый пользователем (остальные file: блокируются)
     }
 
     public enum EditKind { None, Size, Place }
@@ -189,6 +193,7 @@ namespace LiteBrowser
             env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(DataDir, "profile"), opts);
             RestoreSession();
             _ = InstallBundledExtensions();
+            StartExtensionUpdates();
             LoadDownloads();
             UpdateMusicVisibility();
         }
@@ -201,7 +206,7 @@ namespace LiteBrowser
             try
             {
                 if (File.Exists(SettingsFile))
-                    cfg = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(SettingsFile)) ?? new();
+                    cfg = JsonSerializer.Deserialize<AppSettings>(SecureFile.Read(SettingsFile)) ?? new();
             }
             catch { cfg = new(); }
             cfg.TabScale = Math.Clamp(cfg.TabScale, 1, 2);
@@ -219,6 +224,8 @@ namespace LiteBrowser
             if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
             if (cfg.BgColor != "white") cfg.BgColor = "gray";
             cfg.HistoryScale = Math.Clamp(cfg.HistoryScale, 0.6, 1.5);
+            if (cfg.TabAnim is not ("none" or "normal" or "creator" or "dissolve"))
+                cfg.TabAnim = cfg.AnimTabs ? "normal" : "none";   // перенос старой галочки
             if (cfg.Mode != "quality") cfg.Mode = "perf";
         }
 
@@ -895,7 +902,8 @@ namespace LiteBrowser
             try
             {
                 await InstallCrx(id);
-                ExtStatus.Text = "Готово!";
+                ExtStatus.Text = lastCrxVerified ? "Готово! SHA-256 проверен."
+                                                 : "Готово. Сервер не прислал SHA-256, сумма не проверена.";
                 ExtLink.Text = "";
                 await RefreshExtensions();
             }
@@ -905,20 +913,17 @@ namespace LiteBrowser
         // Скачивает расширение из Chrome Web Store, распаковывает и подключает к профилю
         async Task InstallCrx(string id)
         {
-            string url = "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0.0.0" +
-                         "&acceptformat=crx2,crx3&x=id%3D" + id + "%26installsource%3Dondemand%26uc";
-            byte[] data = await http.GetByteArrayAsync(url);
-            int off = CrxZipOffset(data);
-
-            string dir = Path.Combine(DataDir, "extensions", id);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            using (var zip = new ZipArchive(new MemoryStream(data, off, data.Length - off)))
-                zip.ExtractToDirectory(dir);
-            string meta = Path.Combine(dir, "_metadata");
-            if (Directory.Exists(meta)) Directory.Delete(meta, true);
-
-            var p = await GetProfile();
-            await p.AddBrowserExtensionAsync(dir);
+            byte[] data;
+            var info = await QueryCrx(id, "0.0.0.0");
+            if (info != null) data = await FetchCrx(info);   // с проверкой SHA-256
+            else
+            {
+                lastCrxVerified = false;
+                string url = "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0.0.0" +
+                             "&acceptformat=crx2,crx3&x=id%3D" + id + "%26installsource%3Dondemand%26uc";
+                data = await http.GetByteArrayAsync(url);
+            }
+            await InstallCrxData(id, data);
         }
 
         static int CrxZipOffset(byte[] d)
@@ -935,6 +940,7 @@ namespace LiteBrowser
         {
             var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Папка с распакованным расширением" };
             if (dlg.ShowDialog() != true) return;
+            if (!ConfirmLocalExtension(dlg.FolderName)) { ExtStatus.Text = "Установка отменена."; return; }
             try
             {
                 var p = await GetProfile();
@@ -1000,7 +1006,7 @@ namespace LiteBrowser
 
             tabs.Add(tab);
             TabStrip.Children.Add(tab.Header);
-            if (cfg.AnimTabs) AnimateTabIn(tab.Header);
+            if (!restoring) TabIn(tab.Header);
             LayoutTabs();
             return tab;
         }
@@ -1127,9 +1133,9 @@ namespace LiteBrowser
 
             var c = v.CoreWebView2;
             c.Settings.IsStatusBarEnabled = false;
-            c.Settings.IsPasswordAutosaveEnabled = false;
-            c.Settings.IsGeneralAutofillEnabled = false;
+            ApplyPasswordSettings(c);
             c.DownloadStarting += (_, e) => OnDownloadStarting(e);
+            c.NavigationStarting += (_, a) => CheckNavigation(tab, a);
 
             v.GotFocus += (_, _) => Dispatcher.BeginInvoke(new Action(() => ViewFocused(tab)));
             c.SourceChanged += (_, _) =>
@@ -1159,6 +1165,7 @@ namespace LiteBrowser
             string url = Normalize(input);
             tab.PendingUrl = null;
             tab.LastUrl = url;
+            tab.AllowedFile = url.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ? url : null;
             await EnsureView(tab);
             tab.View!.CoreWebView2.Navigate(url);
             if (tab == current) ShowView(tab);
@@ -1191,7 +1198,7 @@ namespace LiteBrowser
             try
             {
                 if (File.Exists(TilesFile))
-                    tiles = JsonSerializer.Deserialize<List<Tile>>(File.ReadAllText(TilesFile)) ?? new();
+                    tiles = JsonSerializer.Deserialize<List<Tile>>(SecureFile.Read(TilesFile)) ?? new();
                 else
                     tiles = new()
                     {
@@ -1219,7 +1226,7 @@ namespace LiteBrowser
             try
             {
                 Directory.CreateDirectory(DataDir);
-                File.WriteAllText(TilesFile, JsonSerializer.Serialize(tiles));
+                SecureFile.Write(TilesFile, JsonSerializer.Serialize(tiles));
             }
             catch { }
         }

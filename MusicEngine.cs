@@ -82,7 +82,7 @@ namespace LiteBrowser
             {
                 if (File.Exists(file))
                 {
-                    var l = JsonSerializer.Deserialize<List<MusicItem>>(File.ReadAllText(file));
+                    var l = JsonSerializer.Deserialize<List<MusicItem>>(SecureFile.Read(file));
                     if (l != null) Items.AddRange(l);
                 }
             }
@@ -94,7 +94,7 @@ namespace LiteBrowser
             {
                 if (Items.Count > 0 && File.Exists(stateFile))
                 {
-                    using var d = JsonDocument.Parse(File.ReadAllText(stateFile));
+                    using var d = JsonDocument.Parse(SecureFile.Read(stateFile));
                     int i = d.RootElement.GetProperty("Index").GetInt32();
                     double p = d.RootElement.GetProperty("Pos").GetDouble();
                     if (i >= 0 && i < Items.Count)
@@ -114,9 +114,7 @@ namespace LiteBrowser
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                string tmp = file + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(Items));
-                File.Move(tmp, file, true);
+                SecureFile.Write(file, JsonSerializer.Serialize(Items));
             }
             catch { }
         }
@@ -128,7 +126,7 @@ namespace LiteBrowser
             {
                 if (Index < 0 || Index >= Items.Count) return;
                 Directory.CreateDirectory(Path.GetDirectoryName(stateFile)!);
-                File.WriteAllText(stateFile, JsonSerializer.Serialize(new { Index, Pos }));
+                SecureFile.Write(stateFile, JsonSerializer.Serialize(new { Index, Pos }));
             }
             catch { }
         }

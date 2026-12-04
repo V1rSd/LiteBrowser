@@ -179,8 +179,11 @@ namespace LiteBrowser
             await OpenOverlay(DataPanel, true);
         }
 
-        void RefreshDataSettings() =>
+        void RefreshDataSettings()
+        {
             TickFp.Visibility = cfg.FingerprintSpoof ? Visibility.Visible : Visibility.Collapsed;
+            TickPw.Visibility = cfg.PasswordManager ? Visibility.Visible : Visibility.Collapsed;
+        }
 
         async void FpToggle_Click(object s, RoutedEventArgs e)
         {

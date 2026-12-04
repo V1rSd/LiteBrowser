@@ -56,10 +56,7 @@ namespace LiteBrowser
 
         static void WriteAtomic(string path, string text)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string tmp = path + ".tmp";
-            File.WriteAllText(tmp, text);
-            File.Move(tmp, path, true);
+            SecureFile.Write(path, text);
         }
 
         string BrowserArgs()
@@ -365,7 +362,7 @@ namespace LiteBrowser
             try
             {
                 if (!File.Exists(HistoryFile)) return;
-                var l = JsonSerializer.Deserialize<List<HistoryEntry>>(File.ReadAllText(HistoryFile));
+                var l = JsonSerializer.Deserialize<List<HistoryEntry>>(SecureFile.Read(HistoryFile));
                 if (l != null) history.AddRange(l);
             }
             catch { }
@@ -552,7 +549,7 @@ namespace LiteBrowser
             try
             {
                 if (File.Exists(SessionFile))
-                    d = JsonSerializer.Deserialize<SessionData>(File.ReadAllText(SessionFile));
+                    d = JsonSerializer.Deserialize<SessionData>(SecureFile.Read(SessionFile));
             }
             catch { }
 

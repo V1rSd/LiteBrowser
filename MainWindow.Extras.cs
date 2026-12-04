@@ -19,7 +19,8 @@ namespace LiteBrowser
     {
         public string Name { get; set; } = "";
         public string FilePath { get; set; } = "";
-        public string State { get; set; } = "progress";   // progress | done | cancelled | failed
+        public string State { get; set; } = "progress";   // progress | scanning | done | threat | cancelled | failed
+        public string Note { get; set; } = "";             // результат проверки Defender
         public long Total;
         public long Received;
         public CoreWebView2DownloadOperation? Op;
@@ -42,7 +43,7 @@ namespace LiteBrowser
                 ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility =
                 DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility =
                 SmallPanel.Visibility = DataPanel.Visibility = ModePanel.Visibility =
-                HistoryPanel.Visibility = Visibility.Collapsed;
+                HistoryPanel.Visibility = TabAnimPanel.Visibility = Visibility.Collapsed;
         }
 
         async void Custom_Click(object s, RoutedEventArgs e) => await OpenOverlay(CustomPanel, true);
@@ -309,16 +310,8 @@ namespace LiteBrowser
 
         void RefreshAnimSettings()
         {
-            TickAnimTabs.Visibility = cfg.AnimTabs ? Visibility.Visible : Visibility.Collapsed;
             TickAnimSug.Visibility = cfg.AnimSuggest ? Visibility.Visible : Visibility.Collapsed;
             TickAnimMusic.Visibility = cfg.AnimMusic ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        void AnimTabs_Click(object s, RoutedEventArgs e)
-        {
-            cfg.AnimTabs = !cfg.AnimTabs;
-            SaveSettings();
-            RefreshAnimSettings();
         }
 
         void AnimSug_Click(object s, RoutedEventArgs e)
@@ -353,7 +346,11 @@ namespace LiteBrowser
 
         void RemoveHeader(Border h)
         {
-            if (!cfg.AnimTabs) { TabStrip.Children.Remove(h); return; }
+            if (cfg.TabAnim != "normal")
+            {
+                if (!TabOut(h)) TabStrip.Children.Remove(h);   // «Creator» и «Рассеивание» убирают заголовок сами
+                return;
+            }
 
             h.IsHitTestVisible = false;
             var st = h.RenderTransform as ScaleTransform ?? new ScaleTransform(1, 1);
@@ -379,7 +376,7 @@ namespace LiteBrowser
             try
             {
                 if (!File.Exists(DownloadsFile)) return;
-                var l = JsonSerializer.Deserialize<List<DownloadItem>>(File.ReadAllText(DownloadsFile));
+                var l = JsonSerializer.Deserialize<List<DownloadItem>>(SecureFile.Read(DownloadsFile));
                 if (l != null) downloads.AddRange(l.Where(d => d.State == "done"));
             }
             catch { }
@@ -390,7 +387,7 @@ namespace LiteBrowser
             try
             {
                 Directory.CreateDirectory(DataDir);
-                File.WriteAllText(DownloadsFile, JsonSerializer.Serialize(downloads.Where(d => d.State == "done").ToList()));
+                SecureFile.Write(DownloadsFile, JsonSerializer.Serialize(downloads.Where(d => d.State == "done").ToList()));
             }
             catch { }
         }
@@ -418,10 +415,11 @@ namespace LiteBrowser
             {
                 if (op.State == CoreWebView2DownloadState.Completed)
                 {
-                    it.State = "done";
+                    it.State = "scanning";
                     it.FilePath = op.ResultFilePath;
                     it.Name = System.IO.Path.GetFileName(op.ResultFilePath);
                     it.Op = null;
+                    _ = ScanDownload(it);
                 }
                 else if (op.State == CoreWebView2DownloadState.Interrupted)
                 {
@@ -450,7 +448,7 @@ namespace LiteBrowser
 
         void DlClear_Click(object s, RoutedEventArgs e)
         {
-            downloads.RemoveAll(d => d.State != "progress");
+            downloads.RemoveAll(d => d.State != "progress" && d.State != "scanning");
             SaveDownloads();
             RenderDownloads();
         }
@@ -506,7 +504,9 @@ namespace LiteBrowser
         {
             string status = d.State switch
             {
-                "done" => "Готово",
+                "done" => d.Note.Length > 0 ? "Готово  ·  " + d.Note : "Готово",
+                "scanning" => "Проверка Defender…",
+                "threat" => "⚠ " + d.Note,
                 "cancelled" => "Отменено",
                 "failed" => "Ошибка загрузки",
                 _ => d.Total > 0

@@ -1,0 +1,246 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
+
+namespace LiteBrowser
+{
+    public partial class MainWindow
+    {
+        // Стили анимации вкладок: none | normal | creator | dissolve
+        static readonly Random fxRng = new();
+
+        // =====================================================================
+        //  Меню выбора
+        // =====================================================================
+        async void TabAnimMenu_Click(object s, RoutedEventArgs e)
+        {
+            RefreshTabAnimPanel();
+            await OpenOverlay(TabAnimPanel, true);
+        }
+
+        void TabAnimPick_Click(object s, RoutedEventArgs e)
+        {
+            if (s is not Button b || b.Tag is not string mode) return;
+            cfg.TabAnim = mode;
+            SaveSettings();
+            RefreshTabAnimPanel();
+        }
+
+        void RefreshTabAnimPanel()
+        {
+            Brush on = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255));
+            TaFrameNone.BorderBrush = cfg.TabAnim == "none" ? on : Brushes.Transparent;
+            TaFrameNormal.BorderBrush = cfg.TabAnim == "normal" ? on : Brushes.Transparent;
+            TaFrameCreator.BorderBrush = cfg.TabAnim == "creator" ? on : Brushes.Transparent;
+            TaFrameDissolve.BorderBrush = cfg.TabAnim == "dissolve" ? on : Brushes.Transparent;
+        }
+
+        // =====================================================================
+        //  Появление / исчезновение вкладки
+        // =====================================================================
+        void TabIn(Border h)
+        {
+            switch (cfg.TabAnim)
+            {
+                case "normal": AnimateTabIn(h); break;
+                case "creator": CreatorIn(h); break;
+                case "dissolve": DissolveIn(h); break;
+            }
+        }
+
+        // true — анимация сама удалит заголовок; false — удалить сразу
+        bool TabOut(Border h)
+        {
+            switch (cfg.TabAnim)
+            {
+                case "creator": CreatorOut(h); return true;
+                case "dissolve": DissolveOut(h); return true;
+                default: return false;
+            }
+        }
+
+        Color TabFxColor(Border h)
+        {
+            Color c;
+            if (h.Background is SolidColorBrush b && b.Color.A > 8) c = b.Color;
+            else if (TabBar.TryFindResource("BtnBg") is SolidColorBrush bb) c = bb.Color;
+            else c = Color.FromArgb(0x40, 255, 255, 255);
+            if (c.A < 0x50) c.A = 0x50;   // чтобы квадратики были заметны
+            return c;
+        }
+
+        bool TabRect(Border h, out Point tl, out Point br)
+        {
+            tl = br = default;
+            if (!h.IsLoaded || h.ActualWidth < 4 || h.ActualHeight < 4) return false;
+            try
+            {
+                tl = h.TranslatePoint(new Point(0, 0), RootGrid);
+                br = h.TranslatePoint(new Point(h.ActualWidth, h.ActualHeight), RootGrid);
+                return br.X > tl.X && br.Y > tl.Y;
+            }
+            catch { return false; }
+        }
+
+        System.Windows.Shapes.Rectangle FxSquare(Brush fill, double x, double y, double w, double hgt)
+        {
+            var r = new System.Windows.Shapes.Rectangle
+            {
+                Width = w + 0.6, Height = hgt + 0.6, Fill = fill, IsHitTestVisible = false,
+                RenderTransformOrigin = new Point(0.5, 0.5)
+            };
+            Canvas.SetLeft(r, x);
+            Canvas.SetTop(r, y);
+            FxLayer.Children.Add(r);
+            return r;
+        }
+
+        // ---------------------------------------------------------------------
+        //  Creator: сборка из 100 квадратиков / разлёт 10 квадратиков
+        // ---------------------------------------------------------------------
+        void CreatorIn(Border h)
+        {
+            h.Opacity = 0;
+            h.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => CreatorInRun(h)));
+        }
+
+        async void CreatorInRun(Border h)
+        {
+            var rects = new List<System.Windows.Shapes.Rectangle>();
+            try
+            {
+                if (!TabRect(h, out var tl, out var br)) { h.Opacity = 1; return; }
+
+                var brush = new SolidColorBrush(TabFxColor(h));
+                brush.Freeze();
+                const int cols = 25, rows = 4;   // 25 × 4 = 100 квадратиков
+                double cw = (br.X - tl.X) / cols, ch = (br.Y - tl.Y) / rows;
+                var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+                var dur = TimeSpan.FromMilliseconds(150);
+
+                for (int r = 0; r < rows; r++)
+                    for (int c = 0; c < cols; c++)
+                    {
+                        double fx = tl.X + c * cw, fy = tl.Y + r * ch;
+                        double ang = fxRng.NextDouble() * Math.PI * 2, dist = 30 + fxRng.NextDouble() * 50;
+                        double sx = fx + Math.Cos(ang) * dist, sy = fy + Math.Sin(ang) * dist;
+                        var sq = FxSquare(brush, sx, sy, cw, ch);
+                        sq.Opacity = 0;
+                        rects.Add(sq);
+                        var delay = TimeSpan.FromMilliseconds(fxRng.Next(0, 170));
+                        sq.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(sx, fx, dur) { BeginTime = delay, EasingFunction = ease });
+                        sq.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(sy, fy, dur) { BeginTime = delay, EasingFunction = ease });
+                        sq.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(70)) { BeginTime = delay });
+                    }
+
+                await Task.Delay(330);
+
+                // сама вкладка проявляется, квадратики растворяются
+                var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120));
+                fade.Completed += (_, _) =>
+                {
+                    h.BeginAnimation(UIElement.OpacityProperty, null);
+                    h.Opacity = 1;
+                };
+                h.BeginAnimation(UIElement.OpacityProperty, fade);
+                foreach (var sq in rects)
+                    sq.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(120)));
+                await Task.Delay(140);
+            }
+            catch { h.BeginAnimation(UIElement.OpacityProperty, null); h.Opacity = 1; }
+            finally { foreach (var sq in rects) FxLayer.Children.Remove(sq); }
+        }
+
+        void CreatorOut(Border h)
+        {
+            if (!TabRect(h, out var tl, out var br)) { TabStrip.Children.Remove(h); return; }
+
+            var brush = new SolidColorBrush(TabFxColor(h));
+            brush.Freeze();
+            TabStrip.Children.Remove(h);   // вкладка исчезает мгновенно, вместо неё — квадратики
+
+            const int cols = 5, rows = 2;  // 5 × 2 = 10 квадратиков
+            double cw = (br.X - tl.X) / cols, ch = (br.Y - tl.Y) / rows;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var rects = new List<System.Windows.Shapes.Rectangle>();
+
+            for (int r = 0; r < rows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    double fx = tl.X + c * cw, fy = tl.Y + r * ch;
+                    double ang = fxRng.NextDouble() * Math.PI * 2, dist = 50 + fxRng.NextDouble() * 80;
+                    double tx = fx + Math.Cos(ang) * dist, ty = fy + Math.Sin(ang) * dist;
+                    var dur = TimeSpan.FromMilliseconds(380 + fxRng.Next(0, 160));
+                    var sq = FxSquare(brush, fx, fy, cw, ch);
+                    sq.RenderTransform = new ScaleTransform(1, 1);
+                    rects.Add(sq);
+                    sq.BeginAnimation(Canvas.LeftProperty, new DoubleAnimation(fx, tx, dur) { EasingFunction = ease });
+                    sq.BeginAnimation(Canvas.TopProperty, new DoubleAnimation(fy, ty, dur) { EasingFunction = ease });
+                    sq.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(1, 0, dur));
+                    var st = (ScaleTransform)sq.RenderTransform;
+                    st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, 0.3, dur));
+                    st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1, 0.3, dur));
+                }
+
+            var cleanup = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(620) };
+            cleanup.Tick += (_, _) =>
+            {
+                cleanup.Stop();
+                foreach (var sq in rects) FxLayer.Children.Remove(sq);
+            };
+            cleanup.Start();
+        }
+
+        // ---------------------------------------------------------------------
+        //  Рассеивание: размытие + проявление и обратно
+        //  (в WPF нет направленного motion blur, поэтому гауссово размытие + лёгкое растяжение по горизонтали)
+        // ---------------------------------------------------------------------
+        void DissolveIn(Border h)
+        {
+            var blur = new BlurEffect { Radius = 14 };
+            var st = new ScaleTransform(1.12, 1);
+            h.RenderTransformOrigin = new Point(0.5, 0.5);
+            h.RenderTransform = st;
+            h.Effect = blur;
+            h.Opacity = 0;
+
+            var d = TimeSpan.FromMilliseconds(320);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(14, 0, d) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.12, 1, d) { EasingFunction = ease });
+            var fade = new DoubleAnimation(0, 1, d) { EasingFunction = ease };
+            fade.Completed += (_, _) =>
+            {
+                h.BeginAnimation(UIElement.OpacityProperty, null);
+                h.Opacity = 1;
+                h.Effect = null;
+                h.RenderTransform = Transform.Identity;
+            };
+            h.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+
+        void DissolveOut(Border h)
+        {
+            h.IsHitTestVisible = false;
+            var blur = new BlurEffect { Radius = 0 };
+            var st = new ScaleTransform(1, 1);
+            h.RenderTransformOrigin = new Point(0.5, 0.5);
+            h.RenderTransform = st;
+            h.Effect = blur;
+
+            var d = TimeSpan.FromMilliseconds(280);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+            blur.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(0, 16, d) { EasingFunction = ease });
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1, 1.12, d) { EasingFunction = ease });
+            var fade = new DoubleAnimation(h.Opacity, 0, d) { EasingFunction = ease };
+            fade.Completed += (_, _) => { TabStrip.Children.Remove(h); LayoutTabs(); };
+            h.BeginAnimation(UIElement.OpacityProperty, fade);
+        }
+    }
+}

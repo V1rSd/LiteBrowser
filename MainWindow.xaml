@@ -325,6 +325,22 @@
               <Path x:Name="TickFp" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
             </Button>
           </Grid>
+          <Grid Margin="0,10,0,0">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Пароли и автозаполнение" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="PwToggle_Click">
+              <Path x:Name="TickPw" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
+          <Button Content="Удалить сохранённые пароли" Height="40" Margin="0,10,0,0"
+                  Style="{StaticResource PnlBtn}" Click="PwClear_Click"/>
+          <TextBlock x:Name="PwStatus" TextWrapping="Wrap" FontSize="12" Foreground="#CCFFFFFF" Margin="2,8,0,0"/>
         </StackPanel>
       </Border>
 
@@ -442,8 +458,8 @@
               <TextBlock Text="Вкладки" VerticalAlignment="Center" HorizontalAlignment="Center"/>
             </Border>
             <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
-                    Style="{StaticResource PnlBtn}" Click="AnimTabs_Click">
-              <Path x:Name="TickAnimTabs" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                    Style="{StaticResource PnlBtn}" Click="TabAnimMenu_Click" ToolTip="Стиль анимации вкладок">
+              <Path Data="M1,1 L7,7 L13,1" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
             </Button>
           </Grid>
           <Grid Margin="0,0,0,10">
@@ -472,6 +488,27 @@
               <Path x:Name="TickAnimMusic" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
             </Button>
           </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Анимации: стиль анимации вкладок -->
+      <Border x:Name="TabAnimPanel" Visibility="Collapsed" Width="360"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#B3242424" BorderBrush="#33FFFFFF" BorderThickness="1">
+        <StackPanel>
+          <TextBlock Text="Анимация вкладок" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <Border x:Name="TaFrameNone" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,6">
+            <Button Content="Без анимации" Tag="none" Height="48" Margin="2" Style="{StaticResource PnlBtn}" Click="TabAnimPick_Click"/>
+          </Border>
+          <Border x:Name="TaFrameNormal" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,6">
+            <Button Content="Обычная" Tag="normal" Height="48" Margin="2" Style="{StaticResource PnlBtn}" Click="TabAnimPick_Click"/>
+          </Border>
+          <Border x:Name="TaFrameCreator" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,6">
+            <Button Content="Creator" Tag="creator" Height="48" Margin="2" Style="{StaticResource PnlBtn}" Click="TabAnimPick_Click"/>
+          </Border>
+          <Border x:Name="TaFrameDissolve" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent">
+            <Button Content="Рассеивание" Tag="dissolve" Height="48" Margin="2" Style="{StaticResource PnlBtn}" Click="TabAnimPick_Click"/>
+          </Border>
         </StackPanel>
       </Border>
 
@@ -528,9 +565,13 @@
             <Button Content="Из папки" Height="34" Margin="2,0" Style="{StaticResource PnlBtn}" Click="ExtFolder_Click"/>
             <Button Content="Магазин" Height="34" Margin="4,0,0,0" Style="{StaticResource PnlBtn}" Click="ExtStore_Click"/>
           </UniformGrid>
+          <Button Content="Проверить обновления" Height="34" Margin="0,8,0,0" Style="{StaticResource PnlBtn}" Click="ExtUpdate_Click"/>
           <TextBlock x:Name="ExtStatus" TextWrapping="Wrap" FontSize="12" Foreground="#CCFFFFFF" Margin="0,8,0,0"/>
         </StackPanel>
       </Border>
     </Grid>
+
+    <!-- Слой эффектов вкладок (квадратики Creator) -->
+    <Canvas x:Name="FxLayer" Grid.RowSpan="4" IsHitTestVisible="False"/>
   </Grid>
 </Window>
