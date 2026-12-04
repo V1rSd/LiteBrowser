@@ -45,6 +45,27 @@
       </Setter>
     </Style>
 
+    <!-- Круглая кнопка (Загрузка) -->
+    <Style x:Key="RoundBtn" TargetType="Button" BasedOn="{StaticResource SqBtn}">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="bd" CornerRadius="999" Background="{TemplateBinding Background}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource BtnHover}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource BtnPress}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
     <!-- Крупные плитки сайтов -->
     <Style x:Key="TileBtn" TargetType="Button" BasedOn="{StaticResource SqBtn}">
       <Setter Property="Template">

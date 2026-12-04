@@ -74,6 +74,13 @@ namespace LiteBrowser
             Box.SelectAll();
         }
 
+        public void SetNoise(Brush? noise, double opacity)
+        {
+            GlassNoise.Background = noise;
+            GlassNoise.Opacity = opacity;
+            GlassNoise.Visibility = noise == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         public void SetWidth(double w)
         {
             Pill.Width = w;

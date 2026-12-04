@@ -21,7 +21,12 @@
     </Grid.RowDefinitions>
 
     <!-- Обои -->
-    <Border x:Name="Wallpaper" Grid.RowSpan="4" IsHitTestVisible="False"/>
+    <Border x:Name="Wallpaper" Grid.RowSpan="4" IsHitTestVisible="False">
+      <Grid>
+        <Image x:Name="WallpaperImg" Stretch="UniformToFill" Visibility="Collapsed"/>
+        <Border x:Name="WallpaperNoise" Visibility="Collapsed"/>
+      </Grid>
+    </Border>
 
     <!-- Ряд 0: вкладки (если сверху) + расширения + настройки + кнопки окна -->
     <Grid x:Name="CaptionRow" Grid.Row="0">
@@ -31,8 +36,11 @@
       </Grid.ColumnDefinitions>
 
       <Grid x:Name="TopTabHost">
-        <StackPanel x:Name="TabBar" Orientation="Horizontal" Height="40"
-                    HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0">
+        <Border x:Name="TabBar" Height="40" CornerRadius="12"
+                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0">
+         <Grid>
+          <Border x:Name="TabNoise" CornerRadius="12" Visibility="Collapsed" IsHitTestVisible="False"/>
+          <StackPanel x:Name="TabInner" Orientation="Horizontal">
           <!-- Ручка переноса вкладок (режим «Место») -->
           <Border x:Name="TabGrip" Visibility="Collapsed" Width="26" Height="26" CornerRadius="8"
                   Background="{DynamicResource BtnHover}" Cursor="SizeAll" Margin="0,0,6,0"
@@ -53,7 +61,9 @@
             <Path Data="M0,5 H10 M5,0 V10" Stroke="{DynamicResource Fg}" StrokeThickness="1.6"
                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
           </Button>
-        </StackPanel>
+          </StackPanel>
+         </Grid>
+        </Border>
       </Grid>
 
       <StackPanel x:Name="CapButtons" Grid.Column="1" Orientation="Horizontal"
@@ -96,12 +106,25 @@
         <TextBlock Text="&#xE72C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                    Foreground="{DynamicResource Fg}"/>
       </Button>
+      <Button x:Name="HistBtn" Width="34" Height="34" Margin="0,0,4,0" Style="{StaticResource SqBtn}"
+              Click="History_Click" ToolTip="История посещения сайтов">
+        <TextBlock Text="&#xE838;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="15"
+                   Foreground="{DynamicResource Fg}"/>
+      </Button>
+      <Button x:Name="SplitBtn" Width="34" Height="34" Margin="0,0,4,0" Style="{StaticResource SqBtn}"
+              Click="Split_Click" ToolTip="Разделить">
+        <Path x:Name="SplitIcon" Data="M5,0 V14 M11,0 V14" Stroke="{DynamicResource Fg}" StrokeThickness="1.8"
+              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+      </Button>
     </StackPanel>
 
     <!-- Кнопка «Загрузка» (справа, под настройками) -->
-    <Button x:Name="DlBtn" Grid.Row="1" Content="Загрузка" Width="100" Height="34"
+    <Button x:Name="DlBtn" Grid.Row="1" Width="34" Height="34"
             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,10,0"
-            Style="{StaticResource SqBtn}" Click="Dl_Click"/>
+            Style="{StaticResource RoundBtn}" Click="Dl_Click" ToolTip="Загрузки">
+      <TextBlock Text="&#xE896;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                 Foreground="{DynamicResource Fg}"/>
+    </Button>
 
     <!-- Ряд 2: тело (левая панель вкладок | страница | правая панель вкладок) -->
     <Grid x:Name="BodyGrid" Grid.Row="2">
@@ -116,9 +139,9 @@
       <Grid x:Name="ViewHost" Grid.Column="1">
         <ScrollViewer x:Name="StartPage" VerticalScrollBarVisibility="Auto" Background="Transparent">
           <StackPanel x:Name="TilesHost" HorizontalAlignment="Center" Margin="0,40,0,30">
-            <!-- Ручка переноса плиток вверх/вниз (режим «Место») -->
+            <!-- Ручка переноса плиток (режим «Позиция») -->
             <Border x:Name="TilesMoveHandle" Visibility="Collapsed" Width="160" Height="26"
-                    Margin="0,0,0,10" Background="#01000000" Cursor="SizeNS"
+                    Margin="0,0,0,10" Background="#01000000" Cursor="SizeAll"
                     MouseLeftButtonDown="Handle_Down" MouseMove="Handle_Move" MouseLeftButtonUp="Handle_Up">
               <Border Width="80" Height="6" CornerRadius="3" Background="#E6FFFFFF"
                       BorderBrush="#88000000" BorderThickness="1"/>
@@ -134,7 +157,28 @@
           </StackPanel>
         </ScrollViewer>
 
-        <Image x:Name="SnapshotImg" Visibility="Collapsed" Stretch="Fill"/>
+        <Image x:Name="SnapshotImg" Visibility="Collapsed" Stretch="Fill" HorizontalAlignment="Left"/>
+        <Image x:Name="SnapshotImg2" Visibility="Collapsed" Stretch="Fill" HorizontalAlignment="Right"/>
+        <Border x:Name="SplitDivider" Visibility="Collapsed" Width="6" HorizontalAlignment="Center"
+                Background="#33FFFFFF" IsHitTestVisible="False"/>
+
+        <!-- Предпросмотр панели истории (режим «Позиция»): размер меняется полоской под панелью -->
+        <Border x:Name="HistoryPreview" Visibility="Collapsed" Width="460" Height="480"
+                HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
+                CornerRadius="20" Background="#66262626" BorderBrush="#88FFFFFF" BorderThickness="2">
+          <StackPanel Margin="16">
+            <TextBlock Text="История посещения сайтов" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock Text="Потяните полоску под панелью, чтобы изменить её размер"
+                       FontSize="12" Foreground="#AAFFFFFF" Margin="0,10,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="HistHandle" Visibility="Collapsed" Width="160" Height="26"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="#01000000" Cursor="SizeNS"
+                MouseLeftButtonDown="Handle_Down" MouseMove="Handle_Move" MouseLeftButtonUp="Handle_Up">
+          <Border Width="80" Height="6" CornerRadius="3" Background="#E6FFFFFF"
+                  BorderBrush="#88000000" BorderThickness="1"/>
+        </Border>
 
         <!-- Сохранить / Отмена для режимов «Размер» и «Место» -->
         <Border x:Name="EditBar" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Center"
@@ -186,7 +230,9 @@
           <TextBlock Text="Настройки" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
           <Button Content="Кастомизация" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Custom_Click"/>
           <Button Content="Музыка" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="MusicSet_Click"/>
-          <Button Content="Поиск" Height="48" Style="{StaticResource PnlBtn}" Click="SearchSet_Click"/>
+          <Button Content="Поиск" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="SearchSet_Click"/>
+          <Button Content="Данные" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="DataSet_Click"/>
+          <Button Content="Режим" Height="48" Style="{StaticResource PnlBtn}" Click="Mode_Click"/>
         </StackPanel>
       </Border>
 
@@ -197,15 +243,16 @@
         <StackPanel>
           <TextBlock Text="Кастомизация" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
           <Button Content="Размер" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="SizeEdit_Click"/>
-          <Button Content="Место" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="PlaceEdit_Click"/>
-          <Button Content="Тема" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Theme_Click"/>
+          <Button Content="Позиция" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="PlaceEdit_Click"/>
+          <Button Content="Обои" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Theme_Click"/>
+          <Button Content="Малые Обои" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="SmallWall_Click"/>
           <Button Content="Прозрачность" Height="48" Margin="0,0,0,10" Style="{StaticResource PnlBtn}" Click="Trans_Click"/>
           <Button Content="Анимации" Height="48" Style="{StaticResource PnlBtn}" Click="Anim_Click"/>
         </StackPanel>
       </Border>
 
       <!-- Тема -->
-      <Border x:Name="ThemePanel" Visibility="Collapsed" Width="390"
+      <Border x:Name="ThemePanel" Visibility="Collapsed" Width="510"
               HorizontalAlignment="Center" VerticalAlignment="Center"
               Padding="16" CornerRadius="20" Background="#F0242424">
         <StackPanel>
@@ -213,7 +260,7 @@
             <Button Content="Отмена" HorizontalAlignment="Left" Width="110" Height="36" Style="{StaticResource PnlBtn}" Click="ThemeCancel_Click"/>
             <Button Content="Сохранить" HorizontalAlignment="Right" Width="110" Height="36" Style="{StaticResource PnlBtn}" Click="ThemeSave_Click"/>
           </Grid>
-          <TextBlock Text="Тема" FontSize="16" FontWeight="SemiBold" Margin="2,14,0,8"/>
+          <TextBlock Text="Обои" FontSize="16" FontWeight="SemiBold" Margin="2,14,0,8"/>
           <WrapPanel x:Name="ThemeList"/>
         </StackPanel>
       </Border>
@@ -223,7 +270,8 @@
               HorizontalAlignment="Center" VerticalAlignment="Center"
               Padding="16" CornerRadius="20" Background="#F0242424">
         <StackPanel>
-          <TextBlock Text="Прозрачность" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,14"/>
+          <TextBlock Text="Прозрачность" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <TextBlock Text="Обычная:" Margin="2,0,0,6"/>
           <Slider x:Name="TransSlider" Minimum="0" Maximum="100" Value="50"
                   SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
                   ValueChanged="TransSlider_Changed"/>
@@ -232,10 +280,51 @@
             <TextBlock x:Name="TransValue" Text="50%" HorizontalAlignment="Center" FontWeight="SemiBold"/>
             <TextBlock Text="100%" FontSize="12" Foreground="#AAFFFFFF" HorizontalAlignment="Right"/>
           </Grid>
-          <UniformGrid Columns="2" Margin="0,16,0,0">
+          <UniformGrid Columns="2" Margin="0,12,0,0">
             <Button x:Name="WhiteBtn" Content="Белый" Height="44" Margin="0,0,4,0" Style="{StaticResource PnlBtn}" Click="BgWhite_Click"/>
             <Button x:Name="GrayBtn" Content="Серый" Height="44" Margin="4,0,0,0" Style="{StaticResource PnlBtn}" Click="BgGray_Click"/>
           </UniformGrid>
+          <TextBlock Text="Малая Прозрачность:" Margin="2,18,0,6"/>
+          <Slider x:Name="SmallTransSlider" Minimum="0" Maximum="100" Value="18"
+                  SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True"
+                  ValueChanged="SmallTransSlider_Changed"/>
+          <Grid Margin="0,2,0,0">
+            <TextBlock Text="0%" FontSize="12" Foreground="#AAFFFFFF"/>
+            <TextBlock x:Name="SmallTransValue" Text="18%" HorizontalAlignment="Center" FontWeight="SemiBold"/>
+            <TextBlock Text="100%" FontSize="12" Foreground="#AAFFFFFF" HorizontalAlignment="Right"/>
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Малые обои -->
+      <Border x:Name="SmallPanel" Visibility="Collapsed" Width="400"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#F0242424">
+        <StackPanel>
+          <TextBlock Text="Малые Обои" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,8"/>
+          <WrapPanel x:Name="SmallList"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Настройки: Данные -->
+      <Border x:Name="DataPanel" Visibility="Collapsed" Width="380"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#F0242424">
+        <StackPanel>
+          <TextBlock Text="Данные" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*"/>
+              <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Border Height="48" CornerRadius="10" Background="#26FFFFFF">
+              <TextBlock Text="Fingerprint Spoofing" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+            <Button Grid.Column="1" Width="48" Height="48" Margin="10,0,0,0"
+                    Style="{StaticResource PnlBtn}" Click="FpToggle_Click">
+              <Path x:Name="TickFp" Data="M1,7 L6,12 L15,2" Stroke="White" StrokeThickness="2.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+            </Button>
+          </Grid>
         </StackPanel>
       </Border>
 
@@ -384,6 +473,42 @@
             </Button>
           </Grid>
         </StackPanel>
+      </Border>
+
+      <!-- Настройки: Режим -->
+      <Border x:Name="ModePanel" Visibility="Collapsed" Width="460"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#B3242424" BorderBrush="#33FFFFFF" BorderThickness="1">
+        <StackPanel>
+          <TextBlock Text="Режим" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <UniformGrid Columns="2">
+            <Border x:Name="ModePerfFrame" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,5,0">
+              <Button Content="Производительность" Height="64" Margin="2" Style="{StaticResource PnlBtn}" Click="ModePerf_Click"/>
+            </Border>
+            <Border x:Name="ModeQualFrame" CornerRadius="13" BorderThickness="2" BorderBrush="Transparent" Margin="5,0,0,0">
+              <Button Content="Качество" Height="64" Margin="2" Style="{StaticResource PnlBtn}" Click="ModeQual_Click"/>
+            </Border>
+          </UniformGrid>
+          <TextBlock x:Name="ModeHint" Visibility="Collapsed" TextWrapping="Wrap" FontSize="12"
+                     Foreground="#CCFFFFFF" Margin="2,12,0,0"
+                     Text="Чтобы режим заработал полностью, перезапустите браузер."/>
+        </StackPanel>
+      </Border>
+
+      <!-- История посещения сайтов (по центру) -->
+      <Border x:Name="HistoryPanel" Visibility="Collapsed" Width="460" Height="480"
+              HorizontalAlignment="Center" VerticalAlignment="Center"
+              Padding="16" CornerRadius="20" Background="#B3262626" BorderBrush="#33FFFFFF" BorderThickness="1">
+        <Grid>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+          </Grid.RowDefinitions>
+          <TextBlock Text="История посещения сайтов" FontSize="16" FontWeight="SemiBold" Margin="2,0,0,12"/>
+          <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="HistList"/>
+          </ScrollViewer>
+        </Grid>
       </Border>
 
       <!-- Расширения (справа сверху) -->

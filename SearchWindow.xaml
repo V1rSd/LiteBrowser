@@ -9,6 +9,7 @@
             Background="{DynamicResource PillBg}"
             PreviewMouseLeftButtonDown="Pill_Down">
       <Grid>
+        <Border x:Name="GlassNoise" CornerRadius="12" Visibility="Collapsed" IsHitTestVisible="False"/>
         <TextBlock x:Name="Hint" Text="Поиск в Google или введите адрес"
                    Foreground="{DynamicResource FgDim}" FontSize="14"
                    Margin="14,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>

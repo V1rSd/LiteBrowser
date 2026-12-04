@@ -40,7 +40,9 @@ namespace LiteBrowser
         {
             SettingsPanel.Visibility = CustomPanel.Visibility = MusicSetPanel.Visibility =
                 ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility =
-                DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility = Visibility.Collapsed;
+                DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility =
+                SmallPanel.Visibility = DataPanel.Visibility = ModePanel.Visibility =
+                HistoryPanel.Visibility = Visibility.Collapsed;
         }
 
         async void Custom_Click(object s, RoutedEventArgs e) => await OpenOverlay(CustomPanel, true);
@@ -133,7 +135,7 @@ namespace LiteBrowser
             }
 
             EnsureMusic();
-            bool onSite = current?.View != null;
+            bool onSite = ShownTabs().Any(t => t.View != null);
             bool visible = edit != EditKind.None || !onSite || cfg.MusicOverSites || cfg.MusicOverApps;
             bool showPanel = visible && (mPanelOpen || edit != EditKind.None);
 

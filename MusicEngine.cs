@@ -41,7 +41,10 @@ namespace LiteBrowser
             return h;
         }
 
-        readonly string file, playerDir;
+        readonly string file, playerDir, stateFile;
+        int resumeIdx = -1;
+        double resumePos;
+        DateTime lastStateSave = DateTime.MinValue;
         readonly Grid host;
         readonly Func<CoreWebView2Environment?> getEnv;
         readonly Random rng = new();
@@ -68,6 +71,7 @@ namespace LiteBrowser
             this.host = host;
             this.getEnv = getEnv;
             file = Path.Combine(dataDir, "music.json");
+            stateFile = Path.Combine(dataDir, "music-state.json");
             playerDir = Path.Combine(dataDir, "player");
         }
 
@@ -84,6 +88,25 @@ namespace LiteBrowser
             }
             catch { }
             if (Items.Count > 0) Index = 0;
+
+            // последний трек и позиция в нём
+            try
+            {
+                if (Items.Count > 0 && File.Exists(stateFile))
+                {
+                    using var d = JsonDocument.Parse(File.ReadAllText(stateFile));
+                    int i = d.RootElement.GetProperty("Index").GetInt32();
+                    double p = d.RootElement.GetProperty("Pos").GetDouble();
+                    if (i >= 0 && i < Items.Count)
+                    {
+                        Index = i;
+                        Dur = Items[i].Duration;
+                        Pos = resumePos = Math.Max(0, p);
+                        resumeIdx = i;
+                    }
+                }
+            }
+            catch { }
         }
 
         public void Save()
@@ -91,9 +114,30 @@ namespace LiteBrowser
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-                File.WriteAllText(file, JsonSerializer.Serialize(Items));
+                string tmp = file + ".tmp";
+                File.WriteAllText(tmp, JsonSerializer.Serialize(Items));
+                File.Move(tmp, file, true);
             }
             catch { }
+        }
+
+        public void SaveState()
+        {
+            lastStateSave = DateTime.UtcNow;
+            try
+            {
+                if (Index < 0 || Index >= Items.Count) return;
+                Directory.CreateDirectory(Path.GetDirectoryName(stateFile)!);
+                File.WriteAllText(stateFile, JsonSerializer.Serialize(new { Index, Pos }));
+            }
+            catch { }
+        }
+
+        async Task ResumeSeek(int i, double sec)
+        {
+            await Task.Delay(1800);
+            if (loadedIdx == i)
+                await Js("lb.seek(" + sec.ToString("F1", CultureInfo.InvariantCulture) + ")");
         }
 
         public async Task<string?> Add(string url)
@@ -116,6 +160,7 @@ namespace LiteBrowser
             if (i < 0) return;
             bool wasCurrent = i == Index;
             Items.RemoveAt(i);
+            resumeIdx = -1;
             if (wasCurrent)
             {
                 if (loadedIdx == i) await Js("lb.pause()");
@@ -252,6 +297,13 @@ namespace LiteBrowser
             loadedAt = DateTime.UtcNow;
             int start = FadeEnabled ? 0 : v;
             await Js($"lb.load({Q(it.Provider)},{Q(it.Id)},{start})");
+            if (resumeIdx == i && resumePos > 1)
+            {
+                double rp = resumePos;
+                resumeIdx = -1;
+                _ = ResumeSeek(i, rp);
+            }
+            resumeIdx = -1;
             Changed?.Invoke();
             if (FadeEnabled) await Fade(0, v, 600, true);
         }
@@ -427,6 +479,7 @@ namespace LiteBrowser
                     if (Playing != pl && !(grace && !pl)) { Playing = pl; changed = true; }
                     if (changed) Changed?.Invoke();
                     Ticked?.Invoke();
+                    if ((DateTime.UtcNow - lastStateSave).TotalSeconds > 5) SaveState();
                 }
                 else if (t == "ended")
                 {
@@ -444,6 +497,7 @@ namespace LiteBrowser
 
         public void Dispose()
         {
+            SaveState();
             try { view?.Dispose(); } catch { }
         }
 

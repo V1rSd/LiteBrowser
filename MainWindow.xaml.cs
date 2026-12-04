@@ -28,13 +28,19 @@ namespace LiteBrowser
         public double SearchScale { get; set; } = 1;       // 0.7..1.8
         public double TileScale { get; set; } = 1;         // 0.5..4
         public double TilesOffset { get; set; } = 40;      // 0..600
+        public double TilesOffsetX { get; set; }           // сдвиг плиток влево/вправо, px
         public string TabPos { get; set; } = "top";        // top | bottom | left | right
         public double? SearchX { get; set; }               // 0..1 (null = по умолчанию)
         public double? SearchY { get; set; }
-        public string Theme { get; set; } = "default";     // default | beach | sea | custom
+        public string Theme { get; set; } = "default";     // default | beach | sea | glass | custom
         public string? CustomWallpaper { get; set; }
         public int Transparency { get; set; } = 50;        // 0..100
         public string BgColor { get; set; } = "gray";      // gray | white
+
+        public string SmallBg { get; set; } = "default";    // default | glass | blue | red | black | white | gray
+        public int SmallTransparency { get; set; } = 18;    // 0..100
+        public bool FingerprintSpoof { get; set; }          // по умолчанию выключено
+        public List<string> BundledTried { get; set; } = new();   // предустановленные расширения, которые уже пытались поставить
 
         public bool SuggestEnabled { get; set; } = true;    // подсказки в поиске (по умолчанию включены)
         public bool AnimTabs { get; set; }                  // анимации (по умолчанию выключены)
@@ -53,6 +59,10 @@ namespace LiteBrowser
         public bool MusicShuffle { get; set; }
         public bool MusicRepeat { get; set; }
 
+        public string Mode { get; set; } = "perf";          // perf | quality
+        public double HistoryScale { get; set; } = 1;       // 0.6..1.5
+        public bool TwitchAdded { get; set; }
+
         public AppSettings Clone() => (AppSettings)MemberwiseClone();
     }
 
@@ -61,6 +71,9 @@ namespace LiteBrowser
         public WebView2? View;
         public Border Header = null!;
         public TextBlock TitleText = null!;
+        public string? FpScriptId;
+        public string? LastUrl;       // последний адрес (для сохранения вкладок)
+        public string? PendingUrl;    // вкладка восстановлена, но ещё не загружена
     }
 
     public enum EditKind { None, Size, Place }
@@ -92,7 +105,8 @@ namespace LiteBrowser
         readonly SolidColorBrush tint = new(Colors.Transparent);
 
         Point dragStartPt, tileDragStart;
-        double dragStartVal;
+        double dragStartVal, dragStartValX;
+        readonly TranslateTransform tilesShift = new();
         string? pendingPos;
 
         AppSettings Active => edit != EditKind.None ? work : cfg;
@@ -106,8 +120,11 @@ namespace LiteBrowser
             TabBar.LayoutTransform = tabsT;
             CapButtons.LayoutTransform = capT;
             RootGrid.Background = tint;
+            HistoryPanel.LayoutTransform = histT;
+            HistoryPreview.LayoutTransform = histT;
 
             LoadSettings();
+            LoadHistory();
             LoadTiles();
             RenderTiles();
             ApplyAll(cfg);
@@ -122,6 +139,14 @@ namespace LiteBrowser
 
             ApplyFlags();
             Loaded += OnLoaded;
+            Closing += (_, _) =>
+            {
+                SaveSession();
+                SaveSettings();
+                SaveHistoryNow();
+                music?.SaveState();
+            };
+            ViewHost.SizeChanged += (_, _) => { if (split) ArrangeViews(); };
             Closed += (_, _) =>
             {
                 mBtn?.Close();
@@ -134,6 +159,7 @@ namespace LiteBrowser
             StateChanged += (_, _) =>
             {
                 RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
+                if (gifTimer != null) gifTimer.IsEnabled = WindowState != WindowState.Minimized;
                 PositionSearch();
             };
         }
@@ -157,13 +183,12 @@ namespace LiteBrowser
 
             var opts = new CoreWebView2EnvironmentOptions
             {
-                AdditionalBrowserArguments =
-                    "--enable-low-end-device-mode --disable-background-networking " +
-                    "--renderer-process-limit=4 --js-flags=--max-old-space-size=192 --autoplay-policy=no-user-gesture-required",
+                AdditionalBrowserArguments = BrowserArgs(),
                 AreBrowserExtensionsEnabled = true
             };
             env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(DataDir, "profile"), opts);
-            NewTab();
+            RestoreSession();
+            _ = InstallBundledExtensions();
             LoadDownloads();
             UpdateMusicVisibility();
         }
@@ -184,19 +209,24 @@ namespace LiteBrowser
             cfg.TileScale = Math.Clamp(cfg.TileScale, 0.5, 4);
             cfg.TilesOffset = Math.Clamp(cfg.TilesOffset, 0, 600);
             cfg.Transparency = Math.Clamp(cfg.Transparency, 0, 100);
+            cfg.SmallTransparency = Math.Clamp(cfg.SmallTransparency, 0, 100);
+            cfg.TilesOffsetX = Math.Clamp(cfg.TilesOffsetX, -3000, 3000);
+            if (!SmallIds.Contains(cfg.SmallBg)) cfg.SmallBg = "default";
+            cfg.BundledTried ??= new();
             cfg.MusicBtnScale = Math.Clamp(cfg.MusicBtnScale, 0.7, 2.5);
             cfg.MusicPanelScale = Math.Clamp(cfg.MusicPanelScale, 0.6, 1.6);
             cfg.MusicVolume = Math.Clamp(cfg.MusicVolume, 0, 1);
             if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
             if (cfg.BgColor != "white") cfg.BgColor = "gray";
+            cfg.HistoryScale = Math.Clamp(cfg.HistoryScale, 0.6, 1.5);
+            if (cfg.Mode != "quality") cfg.Mode = "perf";
         }
 
         void SaveSettings()
         {
             try
             {
-                Directory.CreateDirectory(DataDir);
-                File.WriteAllText(SettingsFile, JsonSerializer.Serialize(cfg));
+                WriteAtomic(SettingsFile, JsonSerializer.Serialize(cfg));
             }
             catch { }
         }
@@ -206,6 +236,7 @@ namespace LiteBrowser
             ApplyPlacement(s);
             ApplyTiles(s);
             search.SetScale(s.SearchScale);
+            ApplyHistory(s);
             MusicApply(s);
             PositionSearch();
         }
@@ -230,7 +261,7 @@ namespace LiteBrowser
             }
 
             var orient = vertical ? Orientation.Vertical : Orientation.Horizontal;
-            TabBar.Orientation = orient;
+            TabInner.Orientation = orient;
             TabStrip.Orientation = orient;
             TabBar.Width = vertical ? 190 : double.NaN;
             TabBar.Height = vertical ? double.NaN : 40;
@@ -270,6 +301,8 @@ namespace LiteBrowser
             tileT.ScaleX = tileT.ScaleY = s.TileScale;
             TilesPanel.MaxWidth = 120 * s.TileScale * 5;
             TilesHost.Margin = new Thickness(0, s.TilesOffset, 0, 30);
+            TilesHost.RenderTransform = tilesShift;
+            tilesShift.X = s.TilesOffsetX;
         }
 
         void UpdateTabsHandle()
@@ -307,9 +340,10 @@ namespace LiteBrowser
             }
         }
 
-        // ---------- Режимы «Размер» и «Место» ----------
+        // ---------- Режимы «Размер» и «Позиция» ----------
         void EnterEdit(EditKind kind)
         {
+            if (split) Unsplit();
             if (current?.View != null) NewTab();   // плитки видны только на стартовой странице
             work = cfg.Clone();
             tilesBackup = new List<Tile>(tiles);
@@ -321,6 +355,8 @@ namespace LiteBrowser
             TilesHandle.Visibility = size ? Visibility.Visible : Visibility.Collapsed;
             TilesMoveHandle.Visibility = place ? Visibility.Visible : Visibility.Collapsed;
             TabGrip.Visibility = place ? Visibility.Visible : Visibility.Collapsed;
+            HistoryPreview.Visibility = HistHandle.Visibility = Visibility.Visible;
+            ApplyHistory(work);
             search.SetMode(size ? SearchMode.Resize : SearchMode.Move);
             if (size) UpdateTabsHandle();
             LayoutTabs();
@@ -333,6 +369,7 @@ namespace LiteBrowser
             EditBar.Visibility = Visibility.Collapsed;
             TabsHandle.Visibility = TilesHandle.Visibility = TilesMoveHandle.Visibility = TabGrip.Visibility = Visibility.Collapsed;
             HideZones();
+            HistoryPreview.Visibility = HistHandle.Visibility = Visibility.Collapsed;
             search.SetMode(SearchMode.Normal);
             LayoutTabs();
             MusicExitEdit();
@@ -361,7 +398,9 @@ namespace LiteBrowser
         void Handle_Down(object s, MouseButtonEventArgs e)
         {
             dragStartPt = e.GetPosition(RootGrid);
-            dragStartVal = s == TabsHandle ? work.TabScale : s == TilesHandle ? work.TileScale : work.TilesOffset;
+            dragStartVal = s == TabsHandle ? work.TabScale : s == TilesHandle ? work.TileScale
+                         : s == HistHandle ? work.HistoryScale : work.TilesOffset;
+            dragStartValX = work.TilesOffsetX;
             ((UIElement)s).CaptureMouse();
             e.Handled = true;
         }
@@ -385,9 +424,16 @@ namespace LiteBrowser
                 work.TileScale = Math.Clamp(dragStartVal + dy / 150.0, 0.5, 4);
                 ApplyTiles(work);
             }
+            else if (s == HistHandle)
+            {
+                work.HistoryScale = Math.Clamp(dragStartVal + dy / 300.0, 0.6, 1.5);
+                ApplyHistory(work);
+            }
             else
             {
                 work.TilesOffset = Math.Clamp(dragStartVal + dy, 0, 600);
+                double lim = Math.Max(0, ViewHost.ActualWidth / 2 - 60);
+                work.TilesOffsetX = Math.Clamp(dragStartValX + dx, -lim, lim);
                 ApplyTiles(work);
             }
         }
@@ -492,17 +538,24 @@ namespace LiteBrowser
                 tint.Color = Colors.Transparent;
                 Wallpaper.Opacity = a;
                 SetTone(false);
+                ApplySmall(s);
                 return;
             }
             Wallpaper.Opacity = 1;
             Color c = s.BgColor == "white" ? Color.FromRgb(255, 255, 255) : Color.FromRgb(90, 90, 90);
             tint.Color = Color.FromArgb((byte)Math.Round(a * 255), c.R, c.G, c.B);
             SetTone(s.BgColor == "white" && a > 0.45);              // светлый фон — тёмные значки и текст
+            ApplySmall(s);
         }
 
-        static void SetTone(bool light)
+        void SetTone(bool light)
         {
-            var r = Application.Current.Resources;
+            globalLight = light;
+            FillTone(Application.Current.Resources, light);
+        }
+
+        static void FillTone(ResourceDictionary r, bool light)
+        {
             static Color C(string hex) => (Color)ColorConverter.ConvertFromString(hex);
             r["Fg"] = new SolidColorBrush(light ? C("#FF1A1A1A") : Colors.White);
             r["FgDim"] = new SolidColorBrush(light ? C("#99000000") : C("#99FFFFFF"));
@@ -510,8 +563,6 @@ namespace LiteBrowser
             r["BtnHover"] = new SolidColorBrush(light ? C("#33000000") : C("#44FFFFFF"));
             r["BtnPress"] = new SolidColorBrush(light ? C("#4D000000") : C("#66FFFFFF"));
             r["TabSel"] = new SolidColorBrush(light ? C("#2E000000") : C("#40FFFFFF"));
-            r["PillBg"] = new SolidColorBrush(light ? C("#EDF4F4F4") : C("#D0262626"));
-            r["SugBg"] = new SolidColorBrush(light ? C("#F7FFFFFF") : C("#DC3A3A3A"));
         }
 
         async void Trans_Click(object s, RoutedEventArgs e)
@@ -519,6 +570,8 @@ namespace LiteBrowser
             transReady = false;
             TransSlider.Value = cfg.Transparency;
             TransValue.Text = cfg.Transparency + "%";
+            SmallTransSlider.Value = cfg.SmallTransparency;
+            SmallTransValue.Text = cfg.SmallTransparency + "%";
             HighlightBg();
             transReady = true;
             await OpenOverlay(TransPanel, false);
@@ -551,9 +604,12 @@ namespace LiteBrowser
             if (!overlayOpen)
             {
                 overlayOpen = true;
-                var v = current?.View;
-                if (v?.CoreWebView2 != null && v.Visibility == Visibility.Visible)
+                var shown = ShownTabs();
+                var imgs = new[] { SnapshotImg, SnapshotImg2 };
+                for (int i = 0; i < shown.Count && i < 2; i++)
                 {
+                    var v = shown[i].View;
+                    if (v?.CoreWebView2 == null || v.Visibility != Visibility.Visible) continue;
                     try
                     {
                         using var ms = new MemoryStream();
@@ -565,9 +621,13 @@ namespace LiteBrowser
                         bi.StreamSource = ms;
                         bi.EndInit();
                         bi.Freeze();
-                        SnapshotImg.Source = bi;
-                        SnapshotImg.Visibility = Visibility.Visible;
+                        var (h, w) = SlotFor(i);
+                        imgs[i].Source = bi;
+                        imgs[i].HorizontalAlignment = h == HorizontalAlignment.Stretch ? HorizontalAlignment.Stretch : h;
+                        imgs[i].Width = w;
+                        imgs[i].Visibility = Visibility.Visible;
                         v.Visibility = Visibility.Collapsed;
+                        snapHidden.Add(v);
                         snapshotActive = true;
                     }
                     catch { }
@@ -591,9 +651,10 @@ namespace LiteBrowser
             if (snapshotActive)
             {
                 snapshotActive = false;
-                SnapshotImg.Visibility = Visibility.Collapsed;
-                SnapshotImg.Source = null;
-                if (current?.View != null) current.View.Visibility = Visibility.Visible;
+                SnapshotImg.Visibility = SnapshotImg2.Visibility = Visibility.Collapsed;
+                SnapshotImg.Source = SnapshotImg2.Source = null;
+                snapHidden.Clear();
+                ArrangeViews();
             }
         }
 
@@ -671,6 +732,7 @@ namespace LiteBrowser
             }
 
             Add("default", "Обычная", new LinearGradientBrush(Color.FromArgb(150, 200, 210, 230), Color.FromArgb(60, 120, 130, 150), 90));
+            Add("glass", "Стекло", Wallpapers.Glass);
             Add("beach", "Пляж", Wallpapers.Beach);
             Add("sea", "Море", Wallpapers.Sea);
             Add("custom", work.Theme == "custom" ? "Своя" : "Свою",
@@ -686,7 +748,7 @@ namespace LiteBrowser
                 var dlg = new Microsoft.Win32.OpenFileDialog
                 {
                     Title = "Выберите обои",
-                    Filter = "Изображения|*.jpg;*.jpeg;*.png;*.bmp|Все файлы|*.*"
+                    Filter = "Обои и живые обои (GIF)|*.jpg;*.jpeg;*.png;*.bmp;*.gif|Все файлы|*.*"
                 };
                 if (dlg.ShowDialog() != true) return;
                 work.CustomWallpaper = dlg.FileName;
@@ -699,13 +761,23 @@ namespace LiteBrowser
         void ApplyTheme(AppSettings s)
         {
             Brush? b = null;
+            StopGif();
+            bool glass = s.Theme == "glass";
+            WallpaperNoise.Background = glass ? Wallpapers.Noise : null;
+            WallpaperNoise.Visibility = glass ? Visibility.Visible : Visibility.Collapsed;
             switch (s.Theme)
             {
+                case "glass": b = Wallpapers.Glass; break;
                 case "beach": b = Wallpapers.Beach; break;
                 case "sea": b = Wallpapers.Sea; break;
                 case "custom":
                     try
                     {
+                        if (s.CustomWallpaper != null && File.Exists(s.CustomWallpaper) &&
+                            string.Equals(Path.GetExtension(s.CustomWallpaper), ".gif", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (StartGif(s.CustomWallpaper)) { b = Brushes.Transparent; break; }
+                        }
                         if (s.CustomWallpaper != null && File.Exists(s.CustomWallpaper))
                             b = new ImageBrush(LoadImage(s.CustomWallpaper, 1920)) { Stretch = Stretch.UniformToFill };
                     }
@@ -822,25 +894,31 @@ namespace LiteBrowser
             ExtStatus.Text = "Скачиваю...";
             try
             {
-                string url = "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0.0.0" +
-                             "&acceptformat=crx2,crx3&x=id%3D" + id + "%26installsource%3Dondemand%26uc";
-                byte[] data = await http.GetByteArrayAsync(url);
-                int off = CrxZipOffset(data);
-
-                string dir = Path.Combine(DataDir, "extensions", id);
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
-                using (var zip = new ZipArchive(new MemoryStream(data, off, data.Length - off)))
-                    zip.ExtractToDirectory(dir);
-                string meta = Path.Combine(dir, "_metadata");
-                if (Directory.Exists(meta)) Directory.Delete(meta, true);
-
-                var p = await GetProfile();
-                await p.AddBrowserExtensionAsync(dir);
+                await InstallCrx(id);
                 ExtStatus.Text = "Готово!";
                 ExtLink.Text = "";
                 await RefreshExtensions();
             }
             catch (Exception ex) { ExtStatus.Text = "Ошибка: " + ex.Message; }
+        }
+
+        // Скачивает расширение из Chrome Web Store, распаковывает и подключает к профилю
+        async Task InstallCrx(string id)
+        {
+            string url = "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0.0.0" +
+                         "&acceptformat=crx2,crx3&x=id%3D" + id + "%26installsource%3Dondemand%26uc";
+            byte[] data = await http.GetByteArrayAsync(url);
+            int off = CrxZipOffset(data);
+
+            string dir = Path.Combine(DataDir, "extensions", id);
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            using (var zip = new ZipArchive(new MemoryStream(data, off, data.Length - off)))
+                zip.ExtractToDirectory(dir);
+            string meta = Path.Combine(dir, "_metadata");
+            if (Directory.Exists(meta)) Directory.Delete(meta, true);
+
+            var p = await GetProfile();
+            await p.AddBrowserExtensionAsync(dir);
         }
 
         static int CrxZipOffset(byte[] d)
@@ -876,7 +954,7 @@ namespace LiteBrowser
         // =====================================================================
         //  Вкладки
         // =====================================================================
-        BrowserTab NewTab(string? url = null)
+        BrowserTab CreateTab()
         {
             var tab = new BrowserTab();
 
@@ -918,12 +996,19 @@ namespace LiteBrowser
             tab.Header.MouseLeftButtonDown += (_, _) => Select(tab);
             tab.Header.MouseDown += (_, ev) => { if (ev.ChangedButton == MouseButton.Middle) CloseTab(tab); };
 
+            HookTabDrag(tab);
+
             tabs.Add(tab);
             TabStrip.Children.Add(tab.Header);
             if (cfg.AnimTabs) AnimateTabIn(tab.Header);
             LayoutTabs();
-            Select(tab);
+            return tab;
+        }
 
+        BrowserTab NewTab(string? url = null)
+        {
+            var tab = CreateTab();
+            Select(tab);
             if (url != null) _ = Navigate(tab, url);
             return tab;
         }
@@ -931,6 +1016,8 @@ namespace LiteBrowser
         void CloseTab(BrowserTab tab)
         {
             int i = tabs.IndexOf(tab);
+            if (i < 0) return;
+            bool wasCurrent = current == tab;
             tabs.Remove(tab);
             RemoveHeader(tab.Header);
             if (tab.View != null)
@@ -939,12 +1026,39 @@ namespace LiteBrowser
                 tab.View.Dispose();
             }
             if (tabs.Count == 0) { Close(); return; }
-            if (current == tab)
+
+            BrowserTab? target = null;
+            if (split)
             {
-                current = null;
-                Select(tabs[Math.Min(i, tabs.Count - 1)]);
+                int p = Array.IndexOf(panes, tab);
+                if (p >= 0)
+                {
+                    var spare = tabs.FirstOrDefault(t => Array.IndexOf(panes, t) < 0);
+                    if (spare != null)
+                    {
+                        panes[p] = spare;
+                        if (wasCurrent) target = spare;
+                    }
+                    else
+                    {
+                        var other = panes[1 - p]!;
+                        split = false;
+                        panes[0] = panes[1] = null;
+                        UpdateSplitButton();
+                        if (wasCurrent) target = other; else current = other;
+                    }
+                }
             }
+            if (wasCurrent)
+            {
+                target ??= tabs[Math.Min(i, tabs.Count - 1)];
+                current = null;
+                Select(target);
+            }
+            RefreshTabSel();
+            ArrangeViews();
             LayoutTabs();
+            SaveSessionSoon();
         }
 
         void LayoutTabs()
@@ -959,7 +1073,7 @@ namespace LiteBrowser
             {
                 double reserved = pos == "top" ? 330 : 120;
                 double avail = Math.Max(120, ActualWidth / scale - reserved);
-                w = Math.Clamp(avail / tabs.Count - 4, 60, 170);
+                w = Math.Clamp(avail / tabs.Count - 4, cfg.Mode == "quality" ? 30 : 60, 170);
             }
 
             foreach (var t in tabs)
@@ -983,51 +1097,24 @@ namespace LiteBrowser
         void Select(BrowserTab tab)
         {
             CloseOverlay();
-            if (current != null && current != tab) HideView(current);
+            if (split)
+            {
+                int p = Array.IndexOf(panes, tab);
+                if (p >= 0) activePane = p;
+                else panes[activePane] = tab;
+            }
             current = tab;
-            var sel = (Brush)Application.Current.Resources["TabSel"];
-            foreach (var t in tabs)
-                t.Header.Background = t == tab ? sel : Brushes.Transparent;
+            RefreshTabSel();
             ShowView(tab);
+            SaveSessionSoon();
         }
 
         void ShowView(BrowserTab tab)
         {
-            if (edit != EditKind.None && tab.View != null) CancelEdit();
-
-            if (tab.View == null)
-            {
-                StartPage.Visibility = Visibility.Visible;
-                search.Text = "";
-            }
-            else
-            {
-                StartPage.Visibility = Visibility.Collapsed;
-                tab.View.Visibility = Visibility.Visible;
-                var c = tab.View.CoreWebView2;
-                if (c != null)
-                {
-                    if (c.IsSuspended) c.Resume();
-                    c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
-                    search.Text = tab.View.Source?.ToString() ?? "";
-                }
-            }
+            ArrangeViews();
+            SyncSearch();
             UpdateNav();
             UpdateMusicVisibility();
-        }
-
-        void HideView(BrowserTab tab)
-        {
-            if (tab.View == null) return;
-            tab.View.Visibility = Visibility.Collapsed;
-            var c = tab.View.CoreWebView2;
-            if (c == null) return;
-            try
-            {
-                c.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
-                _ = c.TrySuspendAsync();
-            }
-            catch { }
         }
 
         async Task EnsureView(BrowserTab tab)
@@ -1044,15 +1131,34 @@ namespace LiteBrowser
             c.Settings.IsGeneralAutofillEnabled = false;
             c.DownloadStarting += (_, e) => OnDownloadStarting(e);
 
-            c.SourceChanged += (_, _) => { if (tab == current) search.Text = v.Source?.ToString() ?? ""; };
-            c.DocumentTitleChanged += (_, _) => tab.TitleText.Text = c.DocumentTitle;
+            v.GotFocus += (_, _) => Dispatcher.BeginInvoke(new Action(() => ViewFocused(tab)));
+            c.SourceChanged += (_, _) =>
+            {
+                tab.LastUrl = c.Source;
+                if (tab == current) search.Text = v.Source?.ToString() ?? "";
+                SaveSessionSoon();
+            };
+            c.NavigationCompleted += (_, a) =>
+            {
+                if (a.IsSuccess) AddHistory(c.Source, c.DocumentTitle);
+            };
+            c.DocumentTitleChanged += (_, _) =>
+            {
+                tab.TitleText.Text = c.DocumentTitle;
+                UpdateHistoryTitle(c.Source, c.DocumentTitle);
+                SaveSessionSoon();
+            };
             c.HistoryChanged += (_, _) => { if (tab == current) UpdateNav(); };
             c.NewWindowRequested += (_, e) => { e.Handled = true; NewTab(e.Uri); };
+            await ApplyFingerprint(tab);
+            ArrangeViews();
         }
 
         async Task Navigate(BrowserTab tab, string input)
         {
             string url = Normalize(input);
+            tab.PendingUrl = null;
+            tab.LastUrl = url;
             await EnsureView(tab);
             tab.View!.CoreWebView2.Navigate(url);
             if (tab == current) ShowView(tab);
@@ -1092,9 +1198,20 @@ namespace LiteBrowser
                         new Tile("YouTube", "https://www.youtube.com"),
                         new Tile("Wikipedia", "https://ru.wikipedia.org"),
                         new Tile("GitHub", "https://github.com"),
+                        new Tile("Twitch", "https://www.twitch.tv"),
                     };
             }
             catch { tiles = new(); }
+
+            // Twitch добавляется один раз (если пользователь его удалит — он не вернётся)
+            if (!cfg.TwitchAdded)
+            {
+                cfg.TwitchAdded = true;
+                if (!tiles.Any(x => x.Url.Contains("twitch.tv", StringComparison.OrdinalIgnoreCase)))
+                    tiles.Add(new Tile("Twitch", "https://www.twitch.tv"));
+                SaveSettings();
+                SaveTiles();
+            }
         }
 
         void SaveTiles()
@@ -1154,14 +1271,13 @@ namespace LiteBrowser
                 try
                 {
                     string host = new Uri(Normalize(t.Url)).Host;
-                    var bmp = new BitmapImage();
-                    bmp.BeginInit();
-                    bmp.UriSource = new Uri($"https://www.google.com/s2/favicons?domain={host}&sz=64");
-                    bmp.EndInit();
-                    icon.Source = bmp;
-                    var l = letter;
-                    if (!bmp.IsDownloading) l.Visibility = Visibility.Collapsed;
-                    bmp.DownloadCompleted += (_, _) => l.Visibility = Visibility.Collapsed;
+                    string cached = FaviconPath(host);
+                    if (File.Exists(cached))
+                    {
+                        icon.Source = LoadImage(cached, 64);   // значок уже сохранён на диске
+                        letter.Visibility = Visibility.Collapsed;
+                    }
+                    else _ = FetchFavicon(host, icon, letter);
                 }
                 catch { }
                 var box = new Grid { Width = 44, Height = 44 };
@@ -1194,7 +1310,7 @@ namespace LiteBrowser
                 if (current != null) _ = Navigate(current, t.Url);
             };
 
-            // перетаскивание для смены мест (в режимах «Размер» и «Место»)
+            // перетаскивание для смены мест (в режимах «Размер» и «Позиция»)
             btn.PreviewMouseLeftButtonDown += (_, e) => tileDragStart = e.GetPosition(null);
             btn.PreviewMouseMove += (_, e) =>
             {
@@ -1366,7 +1482,9 @@ namespace LiteBrowser
     // =========================================================================
     public static class Wallpapers
     {
-        static Brush? sea, beach;
+        static Brush? sea, beach, glass, noise;
+        public static Brush Glass => glass ??= MakeGlass();
+        public static Brush Noise => noise ??= MakeNoise();
         public static Brush Sea => sea ??= MakeSea();
         public static Brush Beach => beach ??= MakeBeach();
 
@@ -1403,6 +1521,51 @@ namespace LiteBrowser
                 Stretch = Stretch.UniformToFill,
                 Viewbox = new System.Windows.Rect(0, 0, 1600, 900),
                 ViewboxUnits = BrushMappingMode.Absolute
+            };
+            b.Freeze();
+            return b;
+        }
+
+        static Drawing Sheen(System.Windows.Point[] pts, byte alpha)
+        {
+            var sg = new StreamGeometry();
+            using (var ctx = sg.Open())
+            {
+                ctx.BeginFigure(pts[0], true, true);
+                for (int i = 1; i < pts.Length; i++) ctx.LineTo(pts[i], true, false);
+            }
+            sg.Freeze();
+            var br = new LinearGradientBrush(Color.FromArgb(alpha, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 0);
+            return new GeometryDrawing(br, null, sg);
+        }
+
+        // Матовое стекло: приглушённый сине-серый градиент, мягкие блики; зерно добавляется отдельным слоем
+        static Brush MakeGlass()
+        {
+            var g = new DrawingGroup();
+            g.Children.Add(Band(0, 900, Grad(Color.FromArgb(0xD0, 178, 192, 212), Color.FromArgb(0xD0, 108, 124, 148))));
+            g.Children.Add(Sheen(new[] { new Point(0, 0), new Point(760, 0), new Point(330, 900), new Point(0, 900) }, 0x34));
+            g.Children.Add(Sheen(new[] { new Point(1100, 0), new Point(1600, 0), new Point(1600, 900), new Point(840, 900) }, 0x22));
+            return Wrap(g);
+        }
+
+        static Brush MakeNoise()
+        {
+            const int n = 128;
+            var px = new byte[n * n * 4];
+            var rnd = new Random(7);
+            for (int i = 0; i < n * n; i++)
+            {
+                int v = rnd.Next(0, 256), a = rnd.Next(10, 34);
+                byte pm = (byte)(v * a / 255);
+                px[i * 4] = pm; px[i * 4 + 1] = pm; px[i * 4 + 2] = pm; px[i * 4 + 3] = (byte)a;
+            }
+            var bmp = System.Windows.Media.Imaging.BitmapSource.Create(n, n, 96, 96, PixelFormats.Pbgra32, null, px, n * 4);
+            bmp.Freeze();
+            var b = new ImageBrush(bmp)
+            {
+                TileMode = TileMode.Tile, Stretch = Stretch.Fill,
+                ViewportUnits = BrushMappingMode.Absolute, Viewport = new System.Windows.Rect(0, 0, n, n)
             };
             b.Freeze();
             return b;
