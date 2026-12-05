@@ -12,7 +12,7 @@ namespace LiteBrowser
         // =====================================================================
         //  Кастомизация: Шрифт (Default / Custom)
         // =====================================================================
-        static readonly string FontsDir = Path.Combine(DataDir, "fonts");
+        static string FontsDir => Path.Combine(DataDir, "fonts");
 
         async void Font_Click(object s, RoutedEventArgs e)
         {
