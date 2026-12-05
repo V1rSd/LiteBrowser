@@ -18,15 +18,16 @@ namespace LiteBrowser
         // =====================================================================
         //  Меню выбора
         // =====================================================================
-        // Одно и то же меню для «Вкладки» (4 стиля), «Подсказки» и «Музыка» (Без анимации / Обычная)
-        string animTarget = "tabs";   // tabs | sug | music
+        // Одно и то же меню для «Вкладки» (много стилей), «Подсказки», «Музыка» и «Панели» (Без анимации / Обычная)
+        string animTarget = "tabs";   // tabs | sug | music | panels
 
         async Task ShowAnimMenu(string target, string title)
         {
             animTarget = target;
             TabAnimTitle.Text = title;
             bool full = target == "tabs";
-            TaFrameCreator.Visibility = TaFrameDissolve.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var f in new[] { TaFrameCreator, TaFrameDissolve, TaFrameGrow, TaFramePortal, TaFrameElevation, TaFrameLiquid, TaFrameSweep, TaFrameSmoke })
+                f.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
             TaFrameNormal.Margin = new Thickness(0, 0, 0, full ? 10 : 0);
             RefreshTabAnimPanel();
             await OpenOverlay(TabAnimPanel, true);
@@ -35,6 +36,29 @@ namespace LiteBrowser
         async void TabAnimMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("tabs", "Анимация вкладок");
         async void AnimSugMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("sug", "Анимация подсказок");
         async void AnimMusicMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("music", "Анимация музыки");
+        async void AnimPanelsMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("panels", "Анимация панелей");
+
+        // «Обычная» анимация панелей: из центра, из микроскопической точки до полного размера
+        void PanelIn(FrameworkElement p)
+        {
+            if (!cfg.AnimPanels) { p.RenderTransform = Transform.Identity; return; }
+
+            const double start = 0.01;
+            var st = new ScaleTransform(start, start);
+            p.RenderTransformOrigin = new Point(0.5, 0.5);
+            p.RenderTransform = st;
+
+            var d = TimeSpan.FromMilliseconds(520);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var ax = new DoubleAnimation(start, 1, d) { EasingFunction = ease };
+            ax.Completed += (_, _) =>
+            {
+                // если за это время панель успели открыть заново — не трогаем чужую анимацию
+                if (ReferenceEquals(p.RenderTransform, st)) p.RenderTransform = Transform.Identity;
+            };
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, ax);
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(start, 1, d) { EasingFunction = ease });
+        }
 
         void TabAnimPick_Click(object s, RoutedEventArgs e)
         {
@@ -43,6 +67,7 @@ namespace LiteBrowser
             {
                 case "sug": cfg.AnimSuggest = mode == "normal"; break;
                 case "music": cfg.AnimMusic = mode == "normal"; break;
+                case "panels": cfg.AnimPanels = mode == "normal"; break;
                 default: cfg.TabAnim = mode; break;
             }
             SaveSettings();
@@ -56,6 +81,7 @@ namespace LiteBrowser
             {
                 "sug" => cfg.AnimSuggest ? "normal" : "none",
                 "music" => cfg.AnimMusic ? "normal" : "none",
+                "panels" => cfg.AnimPanels ? "normal" : "none",
                 _ => cfg.TabAnim
             };
             Brush on = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255));
@@ -63,6 +89,12 @@ namespace LiteBrowser
             TaFrameNormal.BorderBrush = cur == "normal" ? on : Brushes.Transparent;
             TaFrameCreator.BorderBrush = cur == "creator" ? on : Brushes.Transparent;
             TaFrameDissolve.BorderBrush = cur == "dissolve" ? on : Brushes.Transparent;
+            TaFrameGrow.BorderBrush = cur == "grow" ? on : Brushes.Transparent;
+            TaFramePortal.BorderBrush = cur == "portal" ? on : Brushes.Transparent;
+            TaFrameElevation.BorderBrush = cur == "elevation" ? on : Brushes.Transparent;
+            TaFrameLiquid.BorderBrush = cur == "liquid" ? on : Brushes.Transparent;
+            TaFrameSweep.BorderBrush = cur == "sweep" ? on : Brushes.Transparent;
+            TaFrameSmoke.BorderBrush = cur == "smoke" ? on : Brushes.Transparent;
         }
 
         // =====================================================================
@@ -75,6 +107,7 @@ namespace LiteBrowser
                 case "normal": AnimateTabIn(h); break;
                 case "creator": CreatorIn(h); break;
                 case "dissolve": DissolveIn(h); break;
+                default: if (Array.IndexOf(NewTabFx, cfg.TabAnim) >= 0) NewTabIn(h); break;
             }
         }
 
@@ -85,7 +118,9 @@ namespace LiteBrowser
             {
                 case "creator": CreatorOut(h); return true;
                 case "dissolve": DissolveOut(h); return true;
-                default: return false;
+                default:
+                    if (Array.IndexOf(NewTabFx, cfg.TabAnim) >= 0) { NewTabOut(h); return true; }
+                    return false;
             }
         }
 

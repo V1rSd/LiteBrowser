@@ -44,7 +44,7 @@ namespace LiteBrowser
                 DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility =
                 SmallPanel.Visibility = DataPanel.Visibility = ModePanel.Visibility =
                 HistoryPanel.Visibility = TabAnimPanel.Visibility = FolderPanel.Visibility =
-                FontPanel.Visibility = Visibility.Collapsed;
+                FontPanel.Visibility = ResetPanel.Visibility = Visibility.Collapsed;
         }
 
         async void Custom_Click(object s, RoutedEventArgs e) => await OpenOverlay(CustomPanel, true);

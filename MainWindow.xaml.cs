@@ -47,6 +47,7 @@ namespace LiteBrowser
         public string TabAnim { get; set; } = "";           // none | normal | creator | dissolve (по умолчанию none)
         public bool AnimSuggest { get; set; }
         public bool AnimMusic { get; set; }
+        public bool AnimPanels { get; set; }                // анимация открытия панелей (по умолчанию выключена)
         public bool MusicEnabled { get; set; }              // по умолчанию выключено
         public bool MusicOverSites { get; set; }
         public bool MusicOverApps { get; set; }
@@ -277,7 +278,7 @@ namespace LiteBrowser
             if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
             if (cfg.BgColor != "white") cfg.BgColor = "gray";
             cfg.HistoryScale = Math.Clamp(cfg.HistoryScale, 0.6, 1.5);
-            if (cfg.TabAnim is not ("none" or "normal" or "creator" or "dissolve"))
+            if (cfg.TabAnim is not ("none" or "normal" or "creator" or "dissolve" or "grow" or "portal" or "elevation" or "liquid" or "sweep" or "smoke"))
                 cfg.TabAnim = cfg.AnimTabs ? "normal" : "none";   // перенос старой галочки
             if (cfg.Mode != "quality") cfg.Mode = "perf";
         }
@@ -697,6 +698,7 @@ namespace LiteBrowser
             }
             HideAllPanels();
             panel.Visibility = Visibility.Visible;
+            PanelIn(panel);
             Overlay.Background = dim ? new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0))
                                      : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
             Overlay.Visibility = Visibility.Visible;
