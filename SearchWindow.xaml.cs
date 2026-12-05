@@ -90,7 +90,7 @@ namespace LiteBrowser
         public void SetScale(double s)
         {
             scale = s;
-            Pill.Height = 38 * s;
+            Pill.MinHeight = 38 * s;   // растёт вместе со шрифтом: текст не обрезается сверху/снизу
             Box.FontSize = 14 * s;
             Hint.FontSize = 14 * s;
         }

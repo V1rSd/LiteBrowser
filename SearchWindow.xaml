@@ -5,7 +5,7 @@
         ShowInTaskbar="False" ResizeMode="NoResize" SizeToContent="WidthAndHeight"
         ShowActivated="False" Foreground="White" Title="Поиск">
   <StackPanel>
-    <Border x:Name="Pill" Width="600" Height="38" CornerRadius="12"
+    <Border x:Name="Pill" Width="600" MinHeight="38" CornerRadius="12"
             Background="{DynamicResource PillBg}"
             PreviewMouseLeftButtonDown="Pill_Down">
       <Grid>

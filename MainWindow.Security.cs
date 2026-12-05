@@ -93,7 +93,7 @@ namespace LiteBrowser
         // Спрашивает у Chrome Web Store, какая версия актуальна (null — обновления нет)
         async Task<CrxInfo?> QueryCrx(string id, string curVersion)
         {
-            string url = "https://clients2.google.com/service/update2/crx?prodversion=130.0.0.0" +
+            string url = "https://clients2.google.com/service/update2/crx?prodversion=" + ProdVersion() +
                          "&acceptformat=crx2,crx3&x=" + Uri.EscapeDataString($"id={id}&v={curVersion}&uc");
             var xml = XDocument.Parse(await http.GetStringAsync(url));
             var uc = xml.Descendants().FirstOrDefault(x => x.Name.LocalName == "updatecheck");

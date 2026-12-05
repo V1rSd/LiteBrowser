@@ -87,6 +87,7 @@ namespace LiteBrowser
             foreach (var t in tabs)
                 t.Header.Background = t == current ? sel
                     : (split && Array.IndexOf(panes, t) >= 0 ? other : Brushes.Transparent);
+            RefreshPaneBars();
         }
 
         void SmallTransSlider_Changed(object s, RoutedPropertyChangedEventArgs<double> e)

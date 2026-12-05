@@ -50,6 +50,8 @@ namespace LiteBrowser
         DispatcherTimer? histTimer, sessTimer;
         bool restoring;
         readonly List<WebView2> snapHidden = new();
+        int startPane, start2Pane = 1;      // в какой половине сейчас показана первая / вторая стартовая страница
+        bool tiles2Dirty = true;            // плитки второй стартовой страницы нужно перерисовать
 
         static string HistoryFile => Path.Combine(DataDir, "history.json");
         static string SessionFile => Path.Combine(DataDir, "session.json");
@@ -97,7 +99,7 @@ namespace LiteBrowser
             var shown = ShownTabs();
             if (edit != EditKind.None && shown.Any(t => t.View != null)) CancelEdit();
 
-            bool startShown = false;
+            bool startShown = false, start2Shown = false;
             for (int i = 0; i < shown.Count; i++)
             {
                 var t = shown[i];
@@ -115,17 +117,30 @@ namespace LiteBrowser
                         StartPage.HorizontalAlignment = h;
                         StartPage.Width = w;
                         StartPage.Visibility = Visibility.Visible;
+                        startPane = i;
                         startShown = true;
+                    }
+                    else if (split && !start2Shown)
+                    {
+                        // обе половины пустые: у каждой своя стартовая страница
+                        if (tiles2Dirty) RenderTiles2();
+                        StartPage2.HorizontalAlignment = h;
+                        StartPage2.Width = w;
+                        StartPage2.Visibility = Visibility.Visible;
+                        start2Pane = i;
+                        start2Shown = true;
                     }
                 }
                 else ShowSlot(t.View, h, w);
             }
             if (!startShown) StartPage.Visibility = Visibility.Collapsed;
+            if (!start2Shown) StartPage2.Visibility = Visibility.Collapsed;
 
             foreach (var t in tabs)
                 if (t.View != null && !shown.Contains(t)) Park(t);
 
             SplitDivider.Visibility = split ? Visibility.Visible : Visibility.Collapsed;
+            RefreshPaneBars();
         }
 
         void ShowSlot(WebView2 v, HorizontalAlignment h, double w)
@@ -240,6 +255,141 @@ namespace LiteBrowser
             if (!split) return;
             int p = Array.IndexOf(panes, tab);
             if (p >= 0 && p != activePane) Select(tab);
+        }
+
+        // =====================================================================
+        //  Разделённый экран: у каждой половины своя полоса вкладок и своя стартовая страница.
+        //  «Активная» половина — та, куда идут адресная строка, плитки, история и новые вкладки.
+        // =====================================================================
+        void ActivatePane(int p)
+        {
+            if (!split || p < 0 || p > 1) return;
+            var t = panes[p];
+            if (t == null) return;
+            if (p == activePane && current == t) return;
+            Select(t);
+        }
+
+        void StartPage_Down(object s, MouseButtonEventArgs e) => ActivatePane(startPane);
+        void StartPage2_Down(object s, MouseButtonEventArgs e) => ActivatePane(start2Pane);
+
+        void PaneBar_Down(object s, MouseButtonEventArgs e)
+        {
+            if (s is FrameworkElement fe && fe.Tag is string tag && int.TryParse(tag, out int p)) ActivatePane(p);
+        }
+
+        void PaneAdd_Click(object s, RoutedEventArgs e)
+        {
+            if (!split || s is not FrameworkElement fe || fe.Tag is not string tag || !int.TryParse(tag, out int p)) return;
+            activePane = Math.Clamp(p, 0, 1);
+            NewTab();   // Select() ставит новую вкладку в активную половину
+        }
+
+        // Назначает вкладку половине экрана; если она уже открыта во второй половине — половины меняются местами
+        void AssignPane(int pane, BrowserTab tab)
+        {
+            if (!split) { Select(tab); return; }
+            pane = Math.Clamp(pane, 0, 1);
+            int other = 1 - pane;
+            if (panes[pane] != tab)
+            {
+                if (panes[other] == tab) panes[other] = panes[pane];
+                panes[pane] = tab;
+            }
+            activePane = pane;
+            Select(tab);
+        }
+
+        void RenderTiles2()
+        {
+            tiles2Dirty = false;
+            TilesPanel2.Children.Clear();
+            foreach (var t in tiles) TilesPanel2.Children.Add(MakeTile(t));
+        }
+
+        void RefreshPaneBars()
+        {
+            if (!split)
+            {
+                PaneBar.Visibility = Visibility.Collapsed;
+                return;
+            }
+            PaneBar.Visibility = Visibility.Visible;
+
+            // цвета берём у основной полосы вкладок: она подстраивается под малые обои
+            Brush Res(string key, Brush fallback) => TabBar.TryFindResource(key) as Brush ?? fallback;
+            Brush fg = Res("Fg", Brushes.White), dim = Res("FgDim", Brushes.Gray);
+            Brush sel = Res("TabSel", Brushes.DimGray), btnBg = Res("BtnBg", Brushes.Transparent);
+            Brush barBg = TabBar.Background ?? btnBg;
+            Brush accent = fg.Clone();
+            accent.Opacity = 0.55;
+
+            double total = CenterHost.ActualWidth > 0 ? CenterHost.ActualWidth : ActualWidth;
+            double half = Math.Max(120, (total - 6) / 2);
+
+            for (int p = 0; p < 2; p++)
+            {
+                var bar = p == 0 ? PaneBar0 : PaneBar1;
+                var strip = p == 0 ? PaneTabs0 : PaneTabs1;
+                bar.Background = barBg;
+                bar.BorderBrush = p == activePane ? accent : Brushes.Transparent;
+
+                strip.Children.Clear();
+                double avail = half - 48;
+                double w = Math.Clamp(avail / Math.Max(1, tabs.Count) - 3, 30, 150);
+                foreach (var t in tabs)
+                {
+                    bool selected = panes[p] == t;
+                    bool inOther = panes[1 - p] == t;
+                    strip.Children.Add(MakePaneChip(t, p, w, selected, inOther, fg, dim, sel));
+                }
+            }
+        }
+
+        Border MakePaneChip(BrowserTab t, int pane, double w, bool selected, bool inOther, Brush fg, Brush dim, Brush sel)
+        {
+            var title = new TextBlock
+            {
+                FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(8, 0, 4, 0),
+                Foreground = selected || !inOther ? fg : dim
+            };
+            title.SetBinding(TextBlock.TextProperty,
+                new System.Windows.Data.Binding("Text") { Source = t.TitleText });
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.Children.Add(title);
+
+            if (selected && w >= 60)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                var x = new Button
+                {
+                    Width = 20, Height = 20, Margin = new Thickness(0, 0, 4, 0), Style = (Style)FindResource("SqBtn"),
+                    Content = new System.Windows.Shapes.Path
+                    {
+                        Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), Stroke = fg, StrokeThickness = 1.2,
+                        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round
+                    }
+                };
+                x.Click += (_, ev) => { ev.Handled = true; CloseTab(t); };
+                Grid.SetColumn(x, 1);
+                grid.Children.Add(x);
+            }
+
+            var chip = new Border
+            {
+                Width = w, Height = 28, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 3, 0),
+                Background = selected ? sel : Brushes.Transparent, Cursor = Cursors.Hand, Child = grid,
+                ToolTip = t.TitleText.Text
+            };
+            chip.MouseLeftButtonDown += (_, ev) => { ev.Handled = true; AssignPane(pane, t); };
+            chip.MouseDown += (_, ev) =>
+            {
+                if (ev.ChangedButton == MouseButton.Middle) { ev.Handled = true; CloseTab(t); }
+            };
+            return chip;
         }
 
         // =====================================================================
@@ -475,18 +625,24 @@ namespace LiteBrowser
                 Foreground = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255))
             };
             var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var ico = Ui.IconPath("clock", 18);
+            ico.Margin = new Thickness(0, 0, 12, 0);
+            grid.Children.Add(ico);
+            Grid.SetColumn(name, 1);
             grid.Children.Add(name);
-            Grid.SetColumn(time, 1);
+            Grid.SetColumn(time, 2);
             grid.Children.Add(time);
 
-            var normal = new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255));
-            var hover = new SolidColorBrush(Color.FromArgb(0x44, 255, 255, 255));
+            var normal = (Brush)FindResource("RowBrush");
+            var hover = new SolidColorBrush(Color.FromArgb(0x55, 255, 255, 255));
             var row = new Border
             {
-                Height = 38, CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 0, 4),
-                Padding = new Thickness(12, 0, 12, 0), Background = normal, Child = grid,
+                Height = 46, CornerRadius = new CornerRadius(18), Margin = new Thickness(0, 0, 0, 6),
+                Padding = new Thickness(16, 0, 16, 0), Background = normal, Child = grid,
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x2E, 255, 255, 255)), BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand, ToolTip = h.Url
             };
             row.MouseEnter += (_, _) => row.Background = hover;

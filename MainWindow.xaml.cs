@@ -20,7 +20,7 @@ using Microsoft.Web.WebView2.Wpf;
 
 namespace LiteBrowser
 {
-    public record Tile(string Name, string Url, string? Icon = null);
+    public record Tile(string Name, string Url, string? Icon = null, List<Tile>? Items = null);
 
     public class AppSettings
     {
@@ -64,6 +64,8 @@ namespace LiteBrowser
         public double HistoryScale { get; set; } = 1;       // 0.6..1.5
         public bool TwitchAdded { get; set; }
         public bool PasswordManager { get; set; } = true;   // встроенный менеджер паролей Edge/WebView2
+        public string FontMode { get; set; } = "default";    // default | custom
+        public string? FontFile { get; set; }                // путь к выбранному шрифту (в папке данных)
         public DateTime LastExtCheck { get; set; }           // последняя проверка обновлений расширений
 
         public AppSettings Clone() => (AppSettings)MemberwiseClone();
@@ -118,6 +120,54 @@ namespace LiteBrowser
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 
+        // ---- убираем нативные кнопки Windows (свернуть/развернуть/закрыть), которые DWM рисует
+        //      позади наших собственных кнопок (получались «призраки» меньшего размера) ----
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+        static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        const int GWL_STYLE = -16;
+        const long WS_SYSMENU = 0x00080000L;
+        const int WM_STYLECHANGING = 0x007C;
+        const uint SWP_NOSIZE = 0x1, SWP_NOMOVE = 0x2, SWP_NOZORDER = 0x4, SWP_NOACTIVATE = 0x10, SWP_FRAMECHANGED = 0x20;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct STYLESTRUCT { public int styleOld; public int styleNew; }
+
+        void HideNativeCaptionButtons()
+        {
+            try
+            {
+                var hwnd = new WindowInteropHelper(this).Handle;
+                if (hwnd == IntPtr.Zero) return;
+                long style = GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64();
+                if ((style & WS_SYSMENU) == 0) return;
+                SetWindowLongPtr(hwnd, GWL_STYLE, new IntPtr(style & ~WS_SYSMENU));
+                SetWindowPos(hwnd, IntPtr.Zero, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            }
+            catch { }
+        }
+
+        // Если WPF или система вернут WS_SYSMENU назад — сразу снимаем его, пока стиль не применился
+        IntPtr StyleHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == WM_STYLECHANGING && (int)wParam.ToInt64() == GWL_STYLE)
+            {
+                try
+                {
+                    var ss = Marshal.PtrToStructure<STYLESTRUCT>(lParam);
+                    if ((ss.styleNew & (int)WS_SYSMENU) != 0)
+                    {
+                        ss.styleNew &= ~(int)WS_SYSMENU;
+                        Marshal.StructureToPtr(ss, lParam, false);
+                    }
+                }
+                catch { }
+            }
+            return IntPtr.Zero;
+        }
+
         public MainWindow()
         {
             InitializeComponent();
@@ -130,8 +180,8 @@ namespace LiteBrowser
             LoadSettings();
             LoadHistory();
             LoadTiles();
-            RenderTiles();
             ApplyAll(cfg);
+            ApplyFont();
             ApplyTheme(cfg);
             ApplyTransparency(cfg);
 
@@ -162,6 +212,7 @@ namespace LiteBrowser
             LocationChanged += (_, _) => PositionSearch();
             StateChanged += (_, _) =>
             {
+                HideNativeCaptionButtons();
                 RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
                 if (gifTimer != null) gifTimer.IsEnabled = WindowState != WindowState.Minimized;
                 PositionSearch();
@@ -173,6 +224,8 @@ namespace LiteBrowser
             base.OnSourceInitialized(e);
             var hwnd = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(hwnd).CompositionTarget.BackgroundColor = Colors.Transparent;
+            HwndSource.FromHwnd(hwnd).AddHook(StyleHook);
+            HideNativeCaptionButtons();
             int dark = 1, acrylic = 3, round = 2;
             DwmSetWindowAttribute(hwnd, 20, ref dark, 4);
             DwmSetWindowAttribute(hwnd, 38, ref acrylic, 4);
@@ -307,6 +360,8 @@ namespace LiteBrowser
         {
             tileT.ScaleX = tileT.ScaleY = s.TileScale;
             TilesPanel.MaxWidth = 120 * s.TileScale * 5;
+            TilesPanel2.MaxWidth = TilesPanel.MaxWidth;
+            TilesPanel2.Margin = new Thickness(0, s.TilesOffset, 0, 30);
             TilesHost.Margin = new Thickness(0, s.TilesOffset, 0, 30);
             TilesHost.RenderTransform = tilesShift;
             tilesShift.X = s.TilesOffsetX;
@@ -353,7 +408,7 @@ namespace LiteBrowser
             if (split) Unsplit();
             if (current?.View != null) NewTab();   // плитки видны только на стартовой странице
             work = cfg.Clone();
-            tilesBackup = new List<Tile>(tiles);
+            tilesBackup = CloneTiles(tiles);
             edit = kind;
             EditBar.Visibility = Visibility.Visible;
 
@@ -387,7 +442,7 @@ namespace LiteBrowser
             if (edit == EditKind.None) return;
             ExitEdit();
             ApplyAll(cfg);
-            tiles = new List<Tile>(tilesBackup);
+            tiles = CloneTiles(tilesBackup);
             RenderTiles();
         }
 
@@ -853,20 +908,20 @@ namespace LiteBrowser
 
         UIElement MakeExtRow(CoreWebView2BrowserExtension x)
         {
-            var row = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             row.Children.Add(new TextBlock
             {
-                Text = x.Name, VerticalAlignment = VerticalAlignment.Center,
+                Text = x.Name, FontSize = 16, VerticalAlignment = VerticalAlignment.Center,
                 TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 8, 0)
             });
 
             var toggle = new Button
             {
-                Content = x.IsEnabled ? "Вкл" : "Выкл", Width = 54, Height = 30,
+                Content = x.IsEnabled ? "Вкл" : "Выкл", Width = 66, Height = 40, FontSize = 14,
                 Style = (Style)FindResource("PnlBtn"),
                 Background = new SolidColorBrush(x.IsEnabled ? Color.FromArgb(0x99, 60, 170, 90) : Color.FromArgb(0x33, 255, 255, 255))
             };
@@ -878,7 +933,11 @@ namespace LiteBrowser
             Grid.SetColumn(toggle, 1);
             row.Children.Add(toggle);
 
-            var del = new Button { Content = "✕", FontSize = 11, Width = 30, Height = 30, Margin = new Thickness(6, 0, 0, 0), Style = (Style)FindResource("PnlBtn") };
+            var del = new Button
+            {
+                Width = 40, Height = 40, Margin = new Thickness(6, 0, 0, 0), Style = (Style)FindResource("PnlBtn"),
+                Content = Ui.IconPath("x", 12, 1.8)
+            };
             del.Click += async (_, _) =>
             {
                 try { await x.RemoveAsync(); } catch (Exception ex) { ExtStatus.Text = ex.Message; }
@@ -886,7 +945,24 @@ namespace LiteBrowser
             };
             Grid.SetColumn(del, 2);
             row.Children.Add(del);
-            return row;
+
+            return new Border
+            {
+                CornerRadius = new CornerRadius(22), Margin = new Thickness(0, 0, 0, 8), Padding = new Thickness(18, 6, 8, 6),
+                Background = (Brush)FindResource("RowBrush"), Child = row,
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x2E, 255, 255, 255)), BorderThickness = new Thickness(1)
+            };
+        }
+
+        void ExtPaste_Click(object s, RoutedEventArgs e)
+        {
+            try
+            {
+                if (Clipboard.ContainsText()) ExtLink.Text = Clipboard.GetText().Trim();
+                ExtLink.Focus();
+                ExtLink.CaretIndex = ExtLink.Text.Length;
+            }
+            catch { }
         }
 
         async void ExtAdd_Click(object s, RoutedEventArgs e)
@@ -919,7 +995,7 @@ namespace LiteBrowser
             else
             {
                 lastCrxVerified = false;
-                string url = "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=130.0.0.0" +
+                string url = "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=" + ProdVersion() +
                              "&acceptformat=crx2,crx3&x=id%3D" + id + "%26installsource%3Dondemand%26uc";
                 data = await http.GetByteArrayAsync(url);
             }
@@ -1136,6 +1212,7 @@ namespace LiteBrowser
             ApplyPasswordSettings(c);
             c.DownloadStarting += (_, e) => OnDownloadStarting(e);
             c.NavigationStarting += (_, a) => CheckNavigation(tab, a);
+            await AttachStoreBridge(c);   // кнопка «Установить» в Chrome Web Store
 
             v.GotFocus += (_, _) => Dispatcher.BeginInvoke(new Action(() => ViewFocused(tab)));
             c.SourceChanged += (_, _) =>
@@ -1231,228 +1308,6 @@ namespace LiteBrowser
             catch { }
         }
 
-        void RenderTiles()
-        {
-            TilesPanel.Children.Clear();
-            foreach (var t in tiles) TilesPanel.Children.Add(MakeTile(t));
-
-            var plus = new TextBlock { Text = "+", FontSize = 34 };
-            plus.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
-            var add = new Button
-            {
-                Content = plus, Width = 104, Height = 104, Margin = new Thickness(8),
-                Style = (Style)FindResource("TileBtn"), LayoutTransform = tileT
-            };
-            add.Click += (_, _) =>
-            {
-                var t = AskTile();
-                if (t != null) { tiles.Add(t); if (edit == EditKind.None) SaveTiles(); RenderTiles(); }
-            };
-            TilesPanel.Children.Add(add);
-        }
-
-        Button MakeTile(Tile t)
-        {
-            FrameworkElement iconElement;
-            TextBlock? letter = null;
-
-            if (t.Icon != null && File.Exists(t.Icon))
-            {
-                // своя иконка (квадратная картинка)
-                iconElement = new Border
-                {
-                    Width = 48, Height = 48, CornerRadius = new CornerRadius(10),
-                    Background = new ImageBrush(LoadImage(t.Icon, 128)) { Stretch = Stretch.UniformToFill }
-                };
-            }
-            else
-            {
-                letter = new TextBlock
-                {
-                    Text = (t.Name.Length > 0 ? char.ToUpper(t.Name[0]) : '?').ToString(),
-                    FontSize = 26,
-                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-                };
-                letter.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
-                var icon = new Image { Width = 32, Height = 32 };
-                try
-                {
-                    string host = new Uri(Normalize(t.Url)).Host;
-                    string cached = FaviconPath(host);
-                    if (File.Exists(cached))
-                    {
-                        icon.Source = LoadImage(cached, 64);   // значок уже сохранён на диске
-                        letter.Visibility = Visibility.Collapsed;
-                    }
-                    else _ = FetchFavicon(host, icon, letter);
-                }
-                catch { }
-                var box = new Grid { Width = 44, Height = 44 };
-                box.Children.Add(letter);
-                box.Children.Add(icon);
-                iconElement = box;
-            }
-
-            var label = new TextBlock
-            {
-                Text = t.Name, FontSize = 12,
-                Margin = new Thickness(6, 6, 6, 0), MaxWidth = 92,
-                TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Center
-            };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
-
-            var panel = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            iconElement.HorizontalAlignment = HorizontalAlignment.Center;
-            panel.Children.Add(iconElement);
-            panel.Children.Add(label);
-
-            var btn = new Button
-            {
-                Content = panel, Width = 104, Height = 104, Margin = new Thickness(8),
-                Style = (Style)FindResource("TileBtn"), LayoutTransform = tileT, AllowDrop = true
-            };
-            btn.Click += (_, _) =>
-            {
-                if (edit != EditKind.None) return;
-                if (current != null) _ = Navigate(current, t.Url);
-            };
-
-            // перетаскивание для смены мест (в режимах «Размер» и «Позиция»)
-            btn.PreviewMouseLeftButtonDown += (_, e) => tileDragStart = e.GetPosition(null);
-            btn.PreviewMouseMove += (_, e) =>
-            {
-                if (edit == EditKind.None || e.LeftButton != MouseButtonState.Pressed) return;
-                var p = e.GetPosition(null);
-                if (Math.Abs(p.X - tileDragStart.X) > 6 || Math.Abs(p.Y - tileDragStart.Y) > 6)
-                    DragDrop.DoDragDrop(btn, new DataObject("lbtile", t), DragDropEffects.Move);
-            };
-            btn.Drop += (_, e) =>
-            {
-                if (e.Data.GetData("lbtile") is Tile dragged && !ReferenceEquals(dragged, t))
-                {
-                    int from = tiles.IndexOf(dragged), to = tiles.IndexOf(t);
-                    if (from < 0 || to < 0) return;
-                    tiles.RemoveAt(from);
-                    tiles.Insert(to, dragged);
-                    RenderTiles();
-                }
-            };
-
-            // правая кнопка: изменить иконку / удалить
-            var menu = new ContextMenu();
-            var chIcon = new MenuItem { Header = "Изменить иконку" };
-            chIcon.Click += (_, _) =>
-            {
-                var path = PickIcon(this);
-                if (path == null) return;
-                int idx = tiles.IndexOf(t);
-                if (idx < 0) return;
-                tiles[idx] = t with { Icon = path };
-                if (edit == EditKind.None) SaveTiles();
-                RenderTiles();
-            };
-            var del = new MenuItem { Header = "Удалить" };
-            del.Click += (_, _) => { tiles.Remove(t); if (edit == EditKind.None) SaveTiles(); RenderTiles(); };
-            menu.Items.Add(chIcon);
-            menu.Items.Add(del);
-            btn.ContextMenu = menu;
-            return btn;
-        }
-
-        // Выбор квадратной картинки через проводник
-        string? PickIcon(Window owner)
-        {
-            var dlg = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "Выберите картинку для иконки",
-                Filter = "Изображения|*.png;*.jpg;*.jpeg;*.bmp|Все файлы|*.*"
-            };
-            if (dlg.ShowDialog() != true) return null;
-            try
-            {
-                var f = BitmapFrame.Create(new Uri(dlg.FileName), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
-                if (f.PixelWidth != f.PixelHeight)
-                {
-                    MessageBox.Show(owner,
-                        $"Нужна квадратная картинка: ширина и высота в пикселях должны быть одинаковыми (сейчас {f.PixelWidth}×{f.PixelHeight}).",
-                        "Иконка", MessageBoxButton.OK, MessageBoxImage.Information);
-                    return null;
-                }
-                string dir = Path.Combine(DataDir, "icons");
-                Directory.CreateDirectory(dir);
-                string dest = Path.Combine(dir, Guid.NewGuid().ToString("N") + Path.GetExtension(dlg.FileName));
-                File.Copy(dlg.FileName, dest, true);
-                return dest;
-            }
-            catch
-            {
-                MessageBox.Show(owner, "Не удалось открыть эту картинку.", "Иконка", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return null;
-            }
-        }
-
-        Tile? AskTile()
-        {
-            var w = new Window
-            {
-                Title = "Добавить сайт", Width = 340, Height = 410, Owner = this,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                ResizeMode = ResizeMode.NoResize,
-                Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)), Foreground = Brushes.White
-            };
-            var name = new TextBox { Style = (Style)FindResource("InputBox"), Height = 32, Margin = new Thickness(0, 0, 0, 12) };
-            var url = new TextBox { Style = (Style)FindResource("InputBox"), Height = 32, Margin = new Thickness(0, 0, 0, 12) };
-
-            string? icon = null;
-            var iconBtn = new Button
-            {
-                Width = 76, Height = 76, HorizontalAlignment = HorizontalAlignment.Left,
-                Margin = new Thickness(0, 0, 0, 16), Style = (Style)FindResource("PnlBtn"),
-                Content = new TextBlock { Text = "+", FontSize = 34, Foreground = Brushes.White }
-            };
-            iconBtn.Click += (_, _) =>
-            {
-                var p = PickIcon(w);
-                if (p == null) return;
-                icon = p;
-                iconBtn.Content = new Border
-                {
-                    Width = 62, Height = 62, CornerRadius = new CornerRadius(10),
-                    Background = new ImageBrush(LoadImage(p, 128)) { Stretch = Stretch.UniformToFill }
-                };
-            };
-
-            var ok = new Button
-            {
-                Content = "Добавить", Height = 36, IsDefault = true,
-                Style = (Style)FindResource("PnlBtn"), Background = new SolidColorBrush(Color.FromRgb(60, 60, 60))
-            };
-
-            Tile? result = null;
-            ok.Click += (_, _) =>
-            {
-                if (url.Text.Trim().Length == 0) return;
-                string full = Normalize(url.Text);
-                string n = name.Text.Trim();
-                if (n.Length == 0) { try { n = new Uri(full).Host.Replace("www.", ""); } catch { n = "Сайт"; } }
-                result = new Tile(n, full, icon);
-                w.Close();
-            };
-
-            var sp = new StackPanel { Margin = new Thickness(18) };
-            sp.Children.Add(new TextBlock { Text = "Название", Margin = new Thickness(0, 0, 0, 4) });
-            sp.Children.Add(name);
-            sp.Children.Add(new TextBlock { Text = "Адрес сайта (например, youtube.com)", Margin = new Thickness(0, 0, 0, 4) });
-            sp.Children.Add(url);
-            sp.Children.Add(new TextBlock { Text = "Иконка (квадратная картинка, необязательно)", Margin = new Thickness(0, 0, 0, 4) });
-            sp.Children.Add(iconBtn);
-            sp.Children.Add(ok);
-            w.Content = sp;
-            w.Loaded += (_, _) => name.Focus();
-            w.ShowDialog();
-            return result;
-        }
-
         // =====================================================================
         //  Прочие обработчики
         // =====================================================================
@@ -1468,6 +1323,7 @@ namespace LiteBrowser
 
         void Window_PreviewKeyDown(object s, KeyEventArgs e)
         {
+            if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; Close(); return; }
             if (e.Key == Key.Escape)
             {
                 if (overlayOpen) CloseOverlay(); else CancelEdit();

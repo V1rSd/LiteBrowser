@@ -6,6 +6,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -144,12 +145,54 @@ namespace LiteBrowser
             var it = Parse(url);
             if (it == null) return "Поддерживаются ссылки YouTube, Spotify, SoundCloud и Яндекс Музыки.";
             if (Items.Any(x => x.Provider == it.Provider && x.Id == it.Id)) return "Эта ссылка уже есть в списке.";
+            _ = EnsureView();                 // пока тянем название, плеер уже готовится
             await FillMeta(it);
             Items.Add(it);
             if (Index < 0) { Index = 0; Dur = Items[0].Duration; }
             Save();
             Changed?.Invoke();
+            if (it.Provider == "yt" && it.Duration <= 0) _ = FillYtDuration(it);   // не задерживает добавление
             return null;
+        }
+
+        // Прогрев: создаём скрытый плеер заранее, чтобы первый трек стартовал сразу
+        public void Warm()
+        {
+            if (Items.Count > 0) _ = EnsureView();
+        }
+
+        // Длительность YouTube берём из начала страницы видео: читаем поток только до нужного места
+        // (раньше качалась страница целиком, и добавление трека занимало много секунд).
+        async Task FillYtDuration(MusicItem it)
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                using var resp = await http.GetAsync("https://www.youtube.com/watch?v=" + it.Id,
+                                                     HttpCompletionOption.ResponseHeadersRead, cts.Token);
+                if (!resp.IsSuccessStatusCode) return;
+                using var st = await resp.Content.ReadAsStreamAsync(cts.Token);
+                var buf = new byte[16384];
+                var sb = new System.Text.StringBuilder();
+                int total = 0, n;
+                while (total < 700_000 && (n = await st.ReadAsync(buf, 0, buf.Length, cts.Token)) > 0)
+                {
+                    total += n;
+                    sb.Append(System.Text.Encoding.UTF8.GetString(buf, 0, n));
+                    var m = Regex.Match(sb.ToString(), "\"lengthSeconds\":\"(\\d+)\"");
+                    if (!m.Success) continue;
+                    double d = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+                    if (d > 0 && Items.Contains(it))
+                    {
+                        it.Duration = d;
+                        if (Index >= 0 && Index < Items.Count && ReferenceEquals(Items[Index], it) && Dur <= 0) Dur = d;
+                        Save();
+                        Changed?.Invoke();
+                    }
+                    return;
+                }
+            }
+            catch { }
         }
 
         public async Task Remove(MusicItem it)
@@ -214,13 +257,6 @@ namespace LiteBrowser
                             using var d = JsonDocument.Parse(j);
                             title = d.RootElement.GetProperty("title").GetString();
                             thumb = $"https://i.ytimg.com/vi/{it.Id}/mqdefault.jpg";
-                            try
-                            {
-                                string html = await http.GetStringAsync("https://www.youtube.com/watch?v=" + it.Id);
-                                var m = Regex.Match(html, "\"lengthSeconds\":\"(\\d+)\"");
-                                if (m.Success) it.Duration = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
-                            }
-                            catch { }
                             break;
                         }
                     case "sp":
@@ -510,7 +546,7 @@ namespace LiteBrowser
 <script>
 var post=function(o){try{chrome.webview.postMessage(JSON.stringify(o));}catch(e){}};
 var prov=null,vol=80;
-var yt=null,ytReady=false,ytCur=null;
+var yt=null,ytReady=false,ytCur=null,ytInit=null;
 var sp=null,spApi=null,spPending=null,spState=null,spEnded=false;
 var sc=null,scState=null,scPending=null;
 
@@ -522,20 +558,22 @@ function ytLoad(id){
   if(!(window.YT&&YT.Player)) return;
   if(yt&&ytReady){ yt.loadVideoById(id); yt.setVolume(vol); return; }
   if(yt) return;
+  ytInit=id;
   yt=new YT.Player('yt',{width:'320',height:'180',videoId:id,
     playerVars:{autoplay:1,playsinline:1,origin:location.origin},
     events:{
-      onReady:function(e){ytReady=true;e.target.setVolume(vol);if(ytCur)e.target.loadVideoById(ytCur);},
+      onReady:function(e){ytReady=true;e.target.setVolume(vol);if(ytCur&&ytCur!==ytInit)e.target.loadVideoById(ytCur);},
       onStateChange:function(e){if(e.data===0)post({t:'ended'});},
       onError:function(e){post({t:'error',code:e.data});}
     }});
 }
 
 /* ---------- Spotify ---------- */
-var s2=document.createElement('script');s2.src='https://open.spotify.com/embed/iframe-api/v1';s2.async=true;document.head.appendChild(s2);
+var spLoading=false;
+function needSp(){ if(spLoading)return; spLoading=true; var s2=document.createElement('script');s2.src='https://open.spotify.com/embed/iframe-api/v1';s2.async=true;document.head.appendChild(s2); }
 window.onSpotifyIframeApiReady=function(api){ spApi=api; if(spPending){var u=spPending;spPending=null;spLoad(u);} };
 function spLoad(uri){
-  if(!spApi){spPending=uri;return;}
+  if(!spApi){spPending=uri;needSp();return;}
   spEnded=false;spState=null;
   if(sp){ sp.loadUri(uri); setTimeout(function(){try{sp.play();}catch(e){}},700); return; }
   spApi.createController(document.getElementById('sp'),{uri:uri,width:300,height:80},function(c){
@@ -550,9 +588,10 @@ function spLoad(uri){
 }
 
 /* ---------- SoundCloud ---------- */
-var s3=document.createElement('script');s3.src='https://w.soundcloud.com/player/api.js';document.head.appendChild(s3);
+var scLoading=false;
+function needSc(){ if(scLoading)return; scLoading=true; var s3=document.createElement('script');s3.src='https://w.soundcloud.com/player/api.js';document.head.appendChild(s3); }
 function scLoad(url){
-  if(!(window.SC&&SC.Widget)){scPending=url;setTimeout(function(){if(scPending){var u=scPending;scPending=null;scLoad(u);}},500);return;}
+  if(!(window.SC&&SC.Widget)){needSc();scPending=url;setTimeout(function(){if(scPending){var u=scPending;scPending=null;scLoad(u);}},500);return;}
   scState=null;
   if(sc){ sc.load(url,{auto_play:true}); return; }
   var f=document.createElement('iframe');f.id='scf';f.width='300';f.height='120';f.allow='autoplay';

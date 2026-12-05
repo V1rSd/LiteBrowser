@@ -18,27 +18,51 @@ namespace LiteBrowser
         // =====================================================================
         //  Меню выбора
         // =====================================================================
-        async void TabAnimMenu_Click(object s, RoutedEventArgs e)
+        // Одно и то же меню для «Вкладки» (4 стиля), «Подсказки» и «Музыка» (Без анимации / Обычная)
+        string animTarget = "tabs";   // tabs | sug | music
+
+        async Task ShowAnimMenu(string target, string title)
         {
+            animTarget = target;
+            TabAnimTitle.Text = title;
+            bool full = target == "tabs";
+            TaFrameCreator.Visibility = TaFrameDissolve.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
+            TaFrameNormal.Margin = new Thickness(0, 0, 0, full ? 10 : 0);
             RefreshTabAnimPanel();
             await OpenOverlay(TabAnimPanel, true);
         }
 
+        async void TabAnimMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("tabs", "Анимация вкладок");
+        async void AnimSugMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("sug", "Анимация подсказок");
+        async void AnimMusicMenu_Click(object s, RoutedEventArgs e) => await ShowAnimMenu("music", "Анимация музыки");
+
         void TabAnimPick_Click(object s, RoutedEventArgs e)
         {
             if (s is not Button b || b.Tag is not string mode) return;
-            cfg.TabAnim = mode;
+            switch (animTarget)
+            {
+                case "sug": cfg.AnimSuggest = mode == "normal"; break;
+                case "music": cfg.AnimMusic = mode == "normal"; break;
+                default: cfg.TabAnim = mode; break;
+            }
             SaveSettings();
+            ApplyFlags();
             RefreshTabAnimPanel();
         }
 
         void RefreshTabAnimPanel()
         {
+            string cur = animTarget switch
+            {
+                "sug" => cfg.AnimSuggest ? "normal" : "none",
+                "music" => cfg.AnimMusic ? "normal" : "none",
+                _ => cfg.TabAnim
+            };
             Brush on = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255));
-            TaFrameNone.BorderBrush = cfg.TabAnim == "none" ? on : Brushes.Transparent;
-            TaFrameNormal.BorderBrush = cfg.TabAnim == "normal" ? on : Brushes.Transparent;
-            TaFrameCreator.BorderBrush = cfg.TabAnim == "creator" ? on : Brushes.Transparent;
-            TaFrameDissolve.BorderBrush = cfg.TabAnim == "dissolve" ? on : Brushes.Transparent;
+            TaFrameNone.BorderBrush = cur == "none" ? on : Brushes.Transparent;
+            TaFrameNormal.BorderBrush = cur == "normal" ? on : Brushes.Transparent;
+            TaFrameCreator.BorderBrush = cur == "creator" ? on : Brushes.Transparent;
+            TaFrameDissolve.BorderBrush = cur == "dissolve" ? on : Brushes.Transparent;
         }
 
         // =====================================================================

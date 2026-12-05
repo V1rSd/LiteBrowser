@@ -43,7 +43,8 @@ namespace LiteBrowser
                 ThemePanel.Visibility = ExtPanel.Visibility = TransPanel.Visibility =
                 DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility =
                 SmallPanel.Visibility = DataPanel.Visibility = ModePanel.Visibility =
-                HistoryPanel.Visibility = TabAnimPanel.Visibility = Visibility.Collapsed;
+                HistoryPanel.Visibility = TabAnimPanel.Visibility = FolderPanel.Visibility =
+                FontPanel.Visibility = Visibility.Collapsed;
         }
 
         async void Custom_Click(object s, RoutedEventArgs e) => await OpenOverlay(CustomPanel, true);
@@ -74,6 +75,8 @@ namespace LiteBrowser
 
             mBtn = new MusicButtonWindow();
             mPanel = new MusicPanelWindow();
+            mBtn.FontFamily = FontFamily;
+            mPanel.FontFamily = FontFamily;
             mPanel.Bind(music);
             mBtn.SetScale(cfg.MusicBtnScale);
             mPanel.SetScale(cfg.MusicPanelScale);
@@ -103,6 +106,10 @@ namespace LiteBrowser
             };
 
             ApplyMusicWindowMode();
+
+            // Прогреваем скрытый плеер в фоне, когда браузер уже запущен (не мешает старту)
+            Dispatcher.BeginInvoke(new Action(() => music?.Warm()),
+                System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
 
         // «Поверх других приложений»: окна без владельца + Topmost; иначе — спутники главного окна
@@ -302,33 +309,7 @@ namespace LiteBrowser
             ApplyFlags();
         }
 
-        async void Anim_Click(object s, RoutedEventArgs e)
-        {
-            RefreshAnimSettings();
-            await OpenOverlay(AnimPanel, true);
-        }
-
-        void RefreshAnimSettings()
-        {
-            TickAnimSug.Visibility = cfg.AnimSuggest ? Visibility.Visible : Visibility.Collapsed;
-            TickAnimMusic.Visibility = cfg.AnimMusic ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        void AnimSug_Click(object s, RoutedEventArgs e)
-        {
-            cfg.AnimSuggest = !cfg.AnimSuggest;
-            SaveSettings();
-            RefreshAnimSettings();
-            ApplyFlags();
-        }
-
-        void AnimMusic_Click(object s, RoutedEventArgs e)
-        {
-            cfg.AnimMusic = !cfg.AnimMusic;
-            SaveSettings();
-            RefreshAnimSettings();
-            ApplyFlags();
-        }
+        async void Anim_Click(object s, RoutedEventArgs e) => await OpenOverlay(AnimPanel, true);
 
         // ---------- плавные вкладки ----------
         void AnimateTabIn(Border h)
@@ -525,8 +506,13 @@ namespace LiteBrowser
             texts.Children.Add(st);
 
             var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var fileIcon = Ui.IconPath("file", 20);
+            fileIcon.Margin = new Thickness(2, 0, 12, 0);
+            grid.Children.Add(fileIcon);
+            Grid.SetColumn(texts, 1);
             grid.Children.Add(texts);
 
             Button? act = null;
@@ -556,13 +542,14 @@ namespace LiteBrowser
                 };
                 act.Click += (_, _) => OpenInExplorer(d.FilePath);
             }
-            if (act != null) { Grid.SetColumn(act, 1); grid.Children.Add(act); }
+            if (act != null) { Grid.SetColumn(act, 2); grid.Children.Add(act); }
 
             return new Border
             {
-                CornerRadius = new CornerRadius(12), Margin = new Thickness(0, 0, 0, 6),
-                Padding = new Thickness(12, 8, 8, 8), Child = grid,
-                Background = new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255))
+                CornerRadius = new CornerRadius(18), Margin = new Thickness(0, 0, 0, 8),
+                Padding = new Thickness(14, 8, 8, 8), Child = grid,
+                Background = (Brush)FindResource("RowBrush"),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(0x2E, 255, 255, 255)), BorderThickness = new Thickness(1)
             };
         }
 
