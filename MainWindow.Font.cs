@@ -12,7 +12,9 @@ namespace LiteBrowser
         // =====================================================================
         //  Кастомизация: Шрифт (Default / Custom)
         // =====================================================================
-        static readonly string FontsDir = Path.Combine(DataDir, "fonts");
+        // Свойство, а не static readonly: порядок инициализации статических полей между файлами partial-класса не определён,
+        // и поле могло вычисляться раньше DataDir (DataDir == null -> ошибка запуска).
+        static string FontsDir => Path.Combine(DataDir, "fonts");
 
         async void Font_Click(object s, RoutedEventArgs e)
         {
