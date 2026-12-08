@@ -26,7 +26,7 @@ namespace LiteBrowser
             animTarget = target;
             TabAnimTitle.Text = title;
             bool full = target == "tabs";
-            foreach (var f in new[] { TaFrameCreator, TaFrameDissolve, TaFrameGrow, TaFramePortal, TaFrameElevation, TaFrameLiquid, TaFrameSweep, TaFrameSmoke })
+            foreach (var f in new[] { TaFrameCreator, TaFrameDissolve, TaFrameGrow, TaFramePortal, TaFrameElevation, TaFrameLiquid, TaFrameSweep, TaFrameSmoke, TaFrameAgera })
                 f.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
             TaFrameNormal.Margin = new Thickness(0, 0, 0, full ? 10 : 0);
             RefreshTabAnimPanel();
@@ -95,6 +95,7 @@ namespace LiteBrowser
             TaFrameLiquid.BorderBrush = cur == "liquid" ? on : Brushes.Transparent;
             TaFrameSweep.BorderBrush = cur == "sweep" ? on : Brushes.Transparent;
             TaFrameSmoke.BorderBrush = cur == "smoke" ? on : Brushes.Transparent;
+            TaFrameAgera.BorderBrush = cur == "agera" ? on : Brushes.Transparent;
         }
 
         // =====================================================================

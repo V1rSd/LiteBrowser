@@ -14,7 +14,7 @@ namespace LiteBrowser
     // Новые стили анимации вкладок: grow | portal | elevation | liquid | sweep | smoke
     public partial class MainWindow
     {
-        static readonly string[] NewTabFx = { "grow", "portal", "elevation", "liquid", "sweep", "smoke" };
+        static readonly string[] NewTabFx = { "grow", "portal", "elevation", "liquid", "sweep", "smoke", "agera" };
 
         // «Версия» анимации заголовка: если вкладку закрыли, пока шла анимация появления,
         // отложенные действия старой анимации ничего не трогают
@@ -122,6 +122,7 @@ namespace LiteBrowser
                 case "liquid": LiquidIn(h); break;
                 case "sweep": SweepRun(h, false); break;
                 case "smoke": SmokeRun(h, false); break;
+                case "agera": AgeraIn(h); break;
             }
         }
 
@@ -135,6 +136,7 @@ namespace LiteBrowser
                 case "liquid": LiquidOut(h); break;
                 case "sweep": SweepRun(h, true); break;
                 case "smoke": SmokeRun(h, true); break;
+                case "agera": AgeraOut(h); break;
             }
         }
 

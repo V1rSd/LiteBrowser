@@ -35,7 +35,7 @@ namespace LiteBrowser
         public string Theme { get; set; } = "default";     // default | beach | sea | glass | custom
         public string? CustomWallpaper { get; set; }
         public int Transparency { get; set; } = 50;        // 0..100
-        public string BgColor { get; set; } = "gray";      // gray | white
+        public string BgColor { get; set; } = "gray";      // всегда gray (оставлено для совместимости со старыми настройками)
 
         public string SmallBg { get; set; } = "default";    // default | glass | blue | red | black | white | gray
         public int SmallTransparency { get; set; } = 18;    // 0..100
@@ -276,9 +276,9 @@ namespace LiteBrowser
             cfg.MusicPanelScale = Math.Clamp(cfg.MusicPanelScale, 0.6, 1.6);
             cfg.MusicVolume = Math.Clamp(cfg.MusicVolume, 0, 1);
             if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
-            if (cfg.BgColor != "white") cfg.BgColor = "gray";
+            cfg.BgColor = "gray";   // «Белый» больше не поддерживается: старые настройки приводим к серому
             cfg.HistoryScale = Math.Clamp(cfg.HistoryScale, 0.6, 1.5);
-            if (cfg.TabAnim is not ("none" or "normal" or "creator" or "dissolve" or "grow" or "portal" or "elevation" or "liquid" or "sweep" or "smoke"))
+            if (cfg.TabAnim is not ("none" or "normal" or "creator" or "dissolve" or "grow" or "portal" or "elevation" or "liquid" or "sweep" or "smoke" or "agera"))
                 cfg.TabAnim = cfg.AnimTabs ? "normal" : "none";   // перенос старой галочки
             if (cfg.Mode != "quality") cfg.Mode = "perf";
         }
@@ -605,9 +605,9 @@ namespace LiteBrowser
                 return;
             }
             Wallpaper.Opacity = 1;
-            Color c = s.BgColor == "white" ? Color.FromRgb(255, 255, 255) : Color.FromRgb(90, 90, 90);
+            Color c = Color.FromRgb(90, 90, 90);                   // цвет фона всегда серый (выбор «Белый/Серый» убран)
             tint.Color = Color.FromArgb((byte)Math.Round(a * 255), c.R, c.G, c.B);
-            SetTone(s.BgColor == "white" && a > 0.45);              // светлый фон — тёмные значки и текст
+            SetTone(false);
             ApplySmall(s);
         }
 
@@ -635,7 +635,6 @@ namespace LiteBrowser
             TransValue.Text = cfg.Transparency + "%";
             SmallTransSlider.Value = cfg.SmallTransparency;
             SmallTransValue.Text = cfg.SmallTransparency + "%";
-            HighlightBg();
             transReady = true;
             await OpenOverlay(TransPanel, false);
         }
@@ -648,16 +647,6 @@ namespace LiteBrowser
             ApplyTransparency(cfg);
         }
 
-        void BgWhite_Click(object s, RoutedEventArgs e) { cfg.BgColor = "white"; HighlightBg(); ApplyTransparency(cfg); }
-        void BgGray_Click(object s, RoutedEventArgs e) { cfg.BgColor = "gray"; HighlightBg(); ApplyTransparency(cfg); }
-
-        void HighlightBg()
-        {
-            var on = new SolidColorBrush(Color.FromArgb(0x77, 255, 255, 255));
-            var off = new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255));
-            WhiteBtn.Background = cfg.BgColor == "white" ? on : off;
-            GrayBtn.Background = cfg.BgColor == "gray" ? on : off;
-        }
 
         // =====================================================================
         //  Панели поверх окна (со «снимком» сайта: WebView2 всегда выше WPF)
@@ -799,6 +788,7 @@ namespace LiteBrowser
             Add("glass", "Стекло", Wallpapers.Glass);
             Add("beach", "Пляж", Wallpapers.Beach);
             Add("sea", "Море", Wallpapers.Sea);
+            Add("agerapark", "Agera Park", Wallpapers.AgeraPark);
             Add("custom", work.Theme == "custom" ? "Своя" : "Свою",
                 new SolidColorBrush(Color.FromArgb(50, 255, 255, 255)),
                 new TextBlock { Text = "+", FontSize = 24, Foreground = Brushes.White,
@@ -834,6 +824,7 @@ namespace LiteBrowser
                 case "glass": b = Wallpapers.Glass; break;
                 case "beach": b = Wallpapers.Beach; break;
                 case "sea": b = Wallpapers.Sea; break;
+                case "agerapark": b = Wallpapers.AgeraPark; break;
                 case "custom":
                     try
                     {
@@ -1352,6 +1343,18 @@ namespace LiteBrowser
         public static Brush Noise => noise ??= MakeNoise();
         public static Brush Sea => sea ??= MakeSea();
         public static Brush Beach => beach ??= MakeBeach();
+
+        static Brush? agera;
+        public static Brush AgeraPark => agera ??= MakeAgeraPark();
+
+        static Brush MakeAgeraPark()
+        {
+            var bi = new BitmapImage(new Uri("pack://application:,,,/Assets/agera_park.jpg", UriKind.Absolute));
+            bi.Freeze();
+            var b = new ImageBrush(bi) { Stretch = Stretch.UniformToFill };
+            b.Freeze();
+            return b;
+        }
 
         static LinearGradientBrush Grad(Color a, Color b)
         {

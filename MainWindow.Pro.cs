@@ -571,6 +571,15 @@ namespace LiteBrowser
             await OpenOverlay(HistoryPanel, true);
         }
 
+        // Корзина в углу панели: очистить всю историю посещений
+        void HistClear_Click(object s, RoutedEventArgs e)
+        {
+            history.Clear();
+            histTimer?.Stop();
+            SaveHistoryNow();
+            RenderHistory();
+        }
+
         void RenderHistory()
         {
             HistList.Children.Clear();
@@ -652,6 +661,19 @@ namespace LiteBrowser
                 CloseOverlay();
                 if (current != null) _ = Navigate(current, h.Url);
             };
+
+            // правая кнопка -> «Удалить» (убирает этот сайт из истории)
+            var menu = new ContextMenu { FontFamily = FontFamily };
+            var del = new MenuItem { Header = "Удалить" };
+            del.Click += (_, _) =>
+            {
+                history.Remove(h);
+                histTimer?.Stop();
+                SaveHistoryNow();
+                RenderHistory();
+            };
+            menu.Items.Add(del);
+            row.ContextMenu = menu;
             return row;
         }
 

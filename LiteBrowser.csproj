@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <AssemblyName>LiteBrowser</AssemblyName>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <RootNamespace>LiteBrowser</RootNamespace>
     <TieredPGO>false</TieredPGO>
     <ServerGarbageCollector>false</ServerGarbageCollector>
@@ -18,6 +19,8 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="app.ico" />
+    <Resource Include="Assets\*.png;Assets\*.jpg" />
     <EmbeddedResource Include="fingerprint.js" LogicalName="fingerprint.js" />
   </ItemGroup>
   <ItemGroup>

@@ -128,12 +128,12 @@ namespace LiteBrowser
             List<Tile> Owner() => parent?.Items ?? tiles;
 
             FrameworkElement iconElement;
-            if (t.Icon != null && File.Exists(t.Icon))
+            if (t.Icon != null && (t.Icon == AgeraIconId || File.Exists(t.Icon)))
             {
                 iconElement = new Border
                 {
                     Width = 48, Height = 48, CornerRadius = new CornerRadius(10),
-                    Background = new ImageBrush(LoadImage(t.Icon, 128)) { Stretch = Stretch.UniformToFill }
+                    Background = IconBrush(t.Icon)
                 };
             }
             else if (isFolder) iconElement = MakeFolderGlyph(t.Items!.Count, inFolder);
@@ -224,7 +224,7 @@ namespace LiteBrowser
             var chIcon = new MenuItem { Header = "Изменить иконку" };
             chIcon.Click += (_, _) =>
             {
-                var path = PickIcon(this);
+                var path = isFolder ? PickFolderIcon(this) : PickIcon(this);
                 if (path == null) return;
                 var list = Owner();
                 int idx = IndexOfRef(list, t);
@@ -334,6 +334,48 @@ namespace LiteBrowser
                 FolderList.Children.Add(MakeTile(it, openFolder));
         }
 
+        // Встроенная иконка папки «Agera001» (хранится в плитке как служебный id, файл не копируется)
+        const string AgeraIconId = "builtin:agera001";
+
+        static Brush IconBrush(string icon)
+        {
+            ImageBrush b;
+            if (icon == AgeraIconId)
+            {
+                b = new ImageBrush(AgeraImg("agera001_icon.png")) { Stretch = Stretch.UniformToFill };
+                RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.NearestNeighbor);   // пиксель-арт 16×16 без размытия
+            }
+            else b = new ImageBrush(LoadImage(icon, 128)) { Stretch = Stretch.UniformToFill };
+            return b;
+        }
+
+        // Иконка папки: своя картинка или встроенная Agera001
+        string? PickFolderIcon(Window owner)
+        {
+            var w = NewDialog("Иконка папки");
+            string? result = null;
+            bool custom = false;
+
+            var own = new Button { Content = "Своя картинка…", Height = 40, Style = (Style)FindResource("PnlBtn"), Margin = new Thickness(0, 0, 0, 8) };
+            var agBox = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            agBox.Children.Add(new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(6), Background = IconBrush(AgeraIconId), Margin = new Thickness(0, 0, 10, 0) });
+            agBox.Children.Add(new TextBlock { Text = "Agera001", VerticalAlignment = VerticalAlignment.Center });
+            var ag = new Button { Content = agBox, Height = 46, Style = (Style)FindResource("PnlBtn"), Margin = new Thickness(0, 0, 0, 8) };
+            var cancel = new Button { Content = "Отмена", Height = 36, Style = (Style)FindResource("PnlBtn") };
+
+            own.Click += (_, _) => { custom = true; w.Close(); };
+            ag.Click += (_, _) => { result = AgeraIconId; w.Close(); };
+            cancel.Click += (_, _) => w.Close();
+
+            var sp = new StackPanel { Margin = new Thickness(18) };
+            sp.Children.Add(own);
+            sp.Children.Add(ag);
+            sp.Children.Add(cancel);
+            w.Content = sp;
+            w.ShowDialog();
+            return custom ? PickIcon(owner) : result;
+        }
+
         // Выбор квадратной картинки через проводник
         string? PickIcon(Window owner)
         {
@@ -425,7 +467,7 @@ namespace LiteBrowser
 
             string? siteIcon = null, folderIcon = null;
 
-            Button MakeIconBtn(Action<string> set)
+            Button MakeIconBtn(Action<string> set, bool folder = false)
             {
                 var b = new Button
                 {
@@ -435,13 +477,13 @@ namespace LiteBrowser
                 };
                 b.Click += (_, _) =>
                 {
-                    var p = PickIcon(w);
+                    var p = folder ? PickFolderIcon(w) : PickIcon(w);
                     if (p == null) return;
                     set(p);
                     b.Content = new Border
                     {
                         Width = 62, Height = 62, CornerRadius = new CornerRadius(10),
-                        Background = new ImageBrush(LoadImage(p, 128)) { Stretch = Stretch.UniformToFill }
+                        Background = IconBrush(p)
                     };
                 };
                 return b;
@@ -463,8 +505,8 @@ namespace LiteBrowser
             var folderBox = new StackPanel();
             folderBox.Children.Add(new TextBlock { Text = "Название папки", Margin = new Thickness(0, 0, 0, 4) });
             folderBox.Children.Add(folderName);
-            folderBox.Children.Add(new TextBlock { Text = "Иконка папки (квадратная картинка, необязательно)", Margin = new Thickness(0, 0, 0, 4) });
-            folderBox.Children.Add(MakeIconBtn(p => folderIcon = p));
+            folderBox.Children.Add(new TextBlock { Text = "Иконка папки (своя квадратная картинка или Agera001, необязательно)", Margin = new Thickness(0, 0, 0, 4) });
+            folderBox.Children.Add(MakeIconBtn(p => folderIcon = p, true));
 
             bool folderMode = false;
             void SetMode(bool folder)

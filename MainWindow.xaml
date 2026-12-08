@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:local="clr-namespace:LiteBrowser"
-        Title="Lite Browser" Width="1200" Height="780" MinWidth="700" MinHeight="460"
+        Title="Lite Browser" Icon="app.ico" Width="1200" Height="780" MinWidth="700" MinHeight="460"
         Background="Transparent" Foreground="White"
         PreviewKeyDown="Window_PreviewKeyDown">
 
@@ -332,10 +332,6 @@
       <TextBlock x:Name="TransValue" Text="50%" Foreground="White" HorizontalAlignment="Center" FontWeight="SemiBold"/>
       <TextBlock Text="100%" FontSize="12" Foreground="#AAFFFFFF" HorizontalAlignment="Right"/>
     </Grid>
-    <UniformGrid Columns="2" Margin="0,12,0,0">
-      <Button x:Name="WhiteBtn" Content="Белый" Height="46" Margin="0,0,4,0" Style="{StaticResource PnlBtn}" Click="BgWhite_Click"/>
-      <Button x:Name="GrayBtn" Content="Серый" Height="46" Margin="4,0,0,0" Style="{StaticResource PnlBtn}" Click="BgGray_Click"/>
-    </UniformGrid>
     <TextBlock Text="Малая Прозрачность:" Foreground="White" Margin="2,18,0,6"/>
     <Slider x:Name="SmallTransSlider" Minimum="0" Maximum="100" Value="18" SmallChange="1" LargeChange="10" IsMoveToPointEnabled="True" ValueChanged="SmallTransSlider_Changed"/>
     <Grid Margin="0,2,0,0">
@@ -625,8 +621,11 @@
     <Border x:Name="TaFrameSweep" CornerRadius="25" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,10">
       <Button Content="Light Sweep" Style="{StaticResource MenuRow}" local:Ui.Icon="M5,16 L11,4 M10,17 L16,5 M2,12 L6,4" local:Ui.Trail="M0,0 L7,7 L14,0" Tag="sweep" Height="54" Margin="1" Click="TabAnimPick_Click"/>
     </Border>
-    <Border x:Name="TaFrameSmoke" CornerRadius="25" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,0">
+    <Border x:Name="TaFrameSmoke" CornerRadius="25" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,10">
       <Button Content="Дым" Style="{StaticResource MenuRow}" local:Ui.Icon="M5,15 A3.5,3.5 0 0 1 5.5,8.1 A4.5,4.5 0 0 1 14,7 A3.5,3.5 0 0 1 14.5,15 Z" local:Ui.Trail="M0,0 L7,7 L14,0" Tag="smoke" Height="54" Margin="1" Click="TabAnimPick_Click"/>
+    </Border>
+    <Border x:Name="TaFrameAgera" CornerRadius="25" BorderThickness="2" BorderBrush="Transparent" Margin="0,0,0,0">
+      <Button Content="Agera001" Style="{StaticResource MenuRow}" local:Ui.Icon="M3,3 H17 V17 H3 Z M3,8 H17 M8,3 V8 M12,3 V8 M7,12 H13" local:Ui.Trail="M0,0 L7,7 L14,0" Tag="agera" Height="54" Margin="1" Click="TabAnimPick_Click"/>
     </Border>
     </StackPanel>
     </ScrollViewer>
@@ -674,10 +673,17 @@
         <RowDefinition Height="*"/>
       </Grid.RowDefinitions>
       <StackPanel>
-        <StackPanel Orientation="Horizontal" Margin="2,0,0,0">
-          <Path Data="M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 M10,6 V10 L13,12" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="26" Height="26" Margin="0,0,16,0" VerticalAlignment="Center"/>
-          <TextBlock Text="История посещения сайтов" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        </StackPanel>
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <StackPanel Orientation="Horizontal" Margin="2,0,0,0">
+            <Path Data="M10,2 A8,8 0 1 1 10,18 A8,8 0 1 1 10,2 M10,6 V10 L13,12" Stroke="White" StrokeThickness="1.8" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="26" Height="26" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <TextBlock Text="История посещения сайтов" FontSize="20" FontWeight="SemiBold" Foreground="White" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <Button x:Name="HistClearBtn" Grid.Column="1" Style="{StaticResource BoxBtn}" Width="44" Height="38" Margin="10,0,0,0" VerticalAlignment="Center"
+                  Click="HistClear_Click" ToolTip="Очистить всю историю">
+            <Path Data="M3,5 H17 M7,5 V3 H13 V5 M5,5 L6,17 H14 L15,5 M8.5,8 V14 M11.5,8 V14" Stroke="White" StrokeThickness="1.7" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Stretch="Uniform" Width="18" Height="18"/>
+          </Button>
+        </Grid>
         <Border Height="1" Background="#22FFFFFF" Margin="0,14,0,16"/>
       </StackPanel>
       <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
