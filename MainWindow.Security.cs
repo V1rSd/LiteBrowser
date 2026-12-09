@@ -184,7 +184,7 @@ namespace LiteBrowser
             string manifest = Path.Combine(folder, "manifest.json");
             if (!File.Exists(manifest))
             {
-                MessageBox.Show(this, "В этой папке нет файла manifest.json. Выберите папку с распакованным расширением.",
+                GlassBox.Show(this, "В этой папке нет файла manifest.json. Выберите папку с распакованным расширением.",
                     "Расширение из папки", MessageBoxButton.OK, MessageBoxImage.Information);
                 return false;
             }
@@ -219,7 +219,7 @@ namespace LiteBrowser
                 "в том числе видеть данные, которые вы на них вводите." +
                 (allSites ? "\n\n⚠ Это расширение запрашивает доступ ко ВСЕМ сайтам." : "") +
                 "\n\nУстанавливайте только если доверяете источнику. Установить?";
-            return MessageBox.Show(this, text, "Расширение из папки — предупреждение",
+            return GlassBox.Show(this, text, "Расширение из папки — предупреждение",
                 MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
 
@@ -248,7 +248,7 @@ namespace LiteBrowser
             {
                 string scheme = u.Scheme;
                 Dispatcher.BeginInvoke(new Action(() =>
-                    MessageBox.Show(this, $"Переход заблокирован: адреса вида «{scheme}:» небезопасны.",
+                    GlassBox.Show(this, $"Переход заблокирован: адреса вида «{scheme}:» небезопасны.",
                         "Защита", MessageBoxButton.OK, MessageBoxImage.Warning)));
             }
         }
@@ -340,7 +340,7 @@ namespace LiteBrowser
 
         async void PwClear_Click(object s, RoutedEventArgs e)
         {
-            var r = MessageBox.Show(this,
+            var r = GlassBox.Show(this,
                 "Удалить все сохранённые пароли и данные автозаполнения из этого браузера?\nОтменить это нельзя.",
                 "Очистка данных", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (r != MessageBoxResult.Yes) return;

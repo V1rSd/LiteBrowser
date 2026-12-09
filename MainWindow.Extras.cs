@@ -44,7 +44,7 @@ namespace LiteBrowser
                 DownloadPanel.Visibility = SearchSetPanel.Visibility = AnimPanel.Visibility =
                 SmallPanel.Visibility = DataPanel.Visibility = ModePanel.Visibility =
                 HistoryPanel.Visibility = TabAnimPanel.Visibility = FolderPanel.Visibility =
-                FontPanel.Visibility = ResetPanel.Visibility = Visibility.Collapsed;
+                FontPanel.Visibility = ResetPanel.Visibility = PresetPanel.Visibility = Visibility.Collapsed;
         }
 
         async void Custom_Click(object s, RoutedEventArgs e) => await OpenOverlay(CustomPanel, true);
@@ -71,7 +71,7 @@ namespace LiteBrowser
             music.Shuffle = cfg.MusicShuffle;
             music.Repeat = cfg.MusicRepeat;
             music.OpenExternal = it => NewTab(it.Url);
-            music.FadeEnabled = cfg.AnimMusic;
+            music.FadeEnabled = cfg.MusicAnim != "none";
 
             mBtn = new MusicButtonWindow();
             mPanel = new MusicPanelWindow();
@@ -148,19 +148,24 @@ namespace LiteBrowser
             bool showPanel = visible && (mPanelOpen || edit != EditKind.None);
 
             if (visible) { if (!mBtn!.IsVisible) mBtn.Show(); } else mBtn!.Hide();
-            bool anim = cfg.AnimMusic;
+            string anim = cfg.MusicAnim;   // none | normal | elevation
             if (showPanel)
             {
                 if (!mPanel!.IsVisible)
                 {
-                    if (anim) { mPanel.PrepareIn(); mPanel.Show(); mPanel.AnimateIn(); }
+                    if (anim == "elevation") { mPanel.PrepareElev(); mPanel.Show(); mPanel.ElevIn(); }
+                    else if (anim == "normal") { mPanel.PrepareIn(); mPanel.Show(); mPanel.AnimateIn(); }
                     else { mPanel.ResetVisual(); mPanel.Show(); }
                 }
-                else if (mPanel.IsHiding) mPanel.AnimateIn();   // скрытие отменено
+                else if (mPanel.IsHiding)   // скрытие отменено
+                {
+                    if (anim == "elevation") mPanel.ElevIn(); else mPanel.AnimateIn();
+                }
             }
             else if (mPanel!.IsVisible)
             {
-                if (anim) mPanel.AnimateOut(() => mPanel.Hide());
+                if (anim == "elevation") mPanel.ElevOut(() => mPanel.Hide());
+                else if (anim == "normal") mPanel.AnimateOut(() => mPanel.Hide());
                 else { mPanel.ResetVisual(); mPanel.Hide(); }
             }
 
@@ -288,8 +293,8 @@ namespace LiteBrowser
         void ApplyFlags()
         {
             search.SuggestEnabled = cfg.SuggestEnabled;
-            search.AnimateSuggest = cfg.AnimSuggest;
-            if (music != null) music.FadeEnabled = cfg.AnimMusic;
+            search.SuggestAnim = cfg.SugAnim;
+            if (music != null) music.FadeEnabled = cfg.MusicAnim != "none";
         }
 
         async void SearchSet_Click(object s, RoutedEventArgs e)

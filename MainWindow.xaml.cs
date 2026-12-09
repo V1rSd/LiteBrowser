@@ -48,6 +48,10 @@ namespace LiteBrowser
         public bool AnimSuggest { get; set; }
         public bool AnimMusic { get; set; }
         public bool AnimPanels { get; set; }                // анимация открытия панелей (по умолчанию выключена)
+        // Режимы анимации панелей / музыки / подсказок: none | normal | elevation (панели, музыка) | agera (подсказки)
+        public string PanelAnim { get; set; } = "";
+        public string MusicAnim { get; set; } = "";
+        public string SugAnim { get; set; } = "";
         public bool MusicEnabled { get; set; }              // по умолчанию выключено
         public bool MusicOverSites { get; set; }
         public bool MusicOverApps { get; set; }
@@ -280,6 +284,10 @@ namespace LiteBrowser
             cfg.HistoryScale = Math.Clamp(cfg.HistoryScale, 0.6, 1.5);
             if (cfg.TabAnim is not ("none" or "normal" or "creator" or "dissolve" or "grow" or "portal" or "elevation" or "liquid" or "sweep" or "smoke" or "agera"))
                 cfg.TabAnim = cfg.AnimTabs ? "normal" : "none";   // перенос старой галочки
+            // новые режимы анимаций: старые галочки превращаются в «Обычная»
+            if (cfg.PanelAnim is not ("none" or "normal" or "elevation" or "agera")) cfg.PanelAnim = cfg.AnimPanels ? "normal" : "none";
+            if (cfg.MusicAnim is not ("none" or "normal" or "elevation")) cfg.MusicAnim = cfg.AnimMusic ? "normal" : "none";
+            if (cfg.SugAnim is not ("none" or "normal" or "elevation" or "agera")) cfg.SugAnim = cfg.AnimSuggest ? "normal" : "none";
             if (cfg.Mode != "quality") cfg.Mode = "perf";
         }
 
@@ -685,19 +693,72 @@ namespace LiteBrowser
                     catch { }
                 }
             }
+            // открытие во время плавного закрытия предыдущей панели
+            ++panelStamp;
+            agPanel?.Cancel();
+            if (closingOverlay)
+            {
+                closingOverlay = false;
+                Overlay.IsHitTestVisible = true;
+                if (closingPanel != null) ResetPanelFx(closingPanel);
+                closingPanel = null;
+            }
             HideAllPanels();
             panel.Visibility = Visibility.Visible;
             PanelIn(panel);
             Overlay.Background = dim ? new SolidColorBrush(Color.FromArgb(0x66, 0, 0, 0))
                                      : new SolidColorBrush(Color.FromArgb(1, 0, 0, 0));
             Overlay.Visibility = Visibility.Visible;
+            if (cfg.PanelAnim == "agera")
+            {
+                agPanel ??= new AgeraPanelFx(PanelFx);
+                agPanel.In(panel);              // голова с фейерверком втаскивает панель
+            }
         }
 
-        void CloseOverlay()
+        AgeraPanelFx? agPanel;
+        bool closingOverlay;
+        FrameworkElement? closingPanel;
+
+        FrameworkElement? VisiblePanel()
         {
-            if (!overlayOpen) return;
+            foreach (var p in new FrameworkElement[] { SettingsPanel, CustomPanel, MusicSetPanel, ThemePanel, ExtPanel, TransPanel,
+                DownloadPanel, SearchSetPanel, AnimPanel, SmallPanel, DataPanel, ModePanel, HistoryPanel, TabAnimPanel,
+                FolderPanel, FontPanel, ResetPanel, PresetPanel })
+                if (p.Visibility == Visibility.Visible) return p;
+            return null;
+        }
+
+        // animate = true: пользователь закрывает панель (клик мимо, Esc, шестерёнка) — при «Elevation» панель плавно уходит.
+        // Остальные закрытия (после выбора пункта и т.п.) остаются мгновенными.
+        void CloseOverlay(bool animate = false)
+        {
+            if (!overlayOpen || closingOverlay) return;
             if (ThemePanel.Visibility == Visibility.Visible) ApplyTheme(cfg);   // отмена предпросмотра темы
             if (TransPanel.Visibility == Visibility.Visible) SaveSettings();    // прозрачность сохраняется сама
+
+            bool ag = cfg.PanelAnim == "agera" && agPanel != null && agPanel.Active;
+            var vis = animate && (cfg.PanelAnim == "elevation" || ag) ? VisiblePanel() : null;
+            if (vis != null)
+            {
+                closingOverlay = true;
+                closingPanel = vis;
+                Overlay.IsHitTestVisible = false;
+                int st = ++panelStamp;
+                if (ag) agPanel!.Out(); else ElevPanel(vis, true);
+                FxAfter(ag ? 1080 : 320, () => { if (st == panelStamp && closingOverlay) FinishClose(); });
+                return;
+            }
+            FinishClose();
+        }
+
+        void FinishClose()
+        {
+            agPanel?.Cancel();
+            if (closingPanel != null) ResetPanelFx(closingPanel);
+            closingPanel = null;
+            closingOverlay = false;
+            Overlay.IsHitTestVisible = true;
             overlayOpen = false;
             Overlay.Visibility = Visibility.Collapsed;
             HideAllPanels();
@@ -713,12 +774,12 @@ namespace LiteBrowser
 
         void Overlay_Down(object s, MouseButtonEventArgs e)
         {
-            if (ReferenceEquals(e.OriginalSource, Overlay)) CloseOverlay();
+            if (ReferenceEquals(e.OriginalSource, Overlay)) CloseOverlay(true);
         }
 
         async void Gear_Click(object s, RoutedEventArgs e)
         {
-            if (overlayOpen && SettingsPanel.Visibility == Visibility.Visible) { CloseOverlay(); return; }
+            if (overlayOpen && SettingsPanel.Visibility == Visibility.Visible) { CloseOverlay(true); return; }
             if (edit != EditKind.None) CancelEdit();
             await OpenOverlay(SettingsPanel, true);
         }
@@ -1319,7 +1380,7 @@ namespace LiteBrowser
             if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; Close(); return; }
             if (e.Key == Key.Escape)
             {
-                if (overlayOpen) CloseOverlay(); else CancelEdit();
+                if (overlayOpen) CloseOverlay(true); else CancelEdit();
                 return;
             }
             if (Keyboard.Modifiers == ModifierKeys.Control)

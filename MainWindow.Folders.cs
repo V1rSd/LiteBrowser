@@ -314,7 +314,7 @@ namespace LiteBrowser
         }
 
         bool ConfirmDelete(string text) =>
-            MessageBox.Show(this, text, "Папка", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
+            GlassBox.Show(this, text, "Папка", MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
         // ---------- открытая папка ----------
         async Task OpenFolder(Tile folder)
@@ -367,11 +367,11 @@ namespace LiteBrowser
             ag.Click += (_, _) => { result = AgeraIconId; w.Close(); };
             cancel.Click += (_, _) => w.Close();
 
-            var sp = new StackPanel { Margin = new Thickness(18) };
+            var sp = new StackPanel();
             sp.Children.Add(own);
             sp.Children.Add(ag);
             sp.Children.Add(cancel);
-            w.Content = sp;
+            w.Content = GlassWrap(w, sp);
             w.ShowDialog();
             return custom ? PickIcon(owner) : result;
         }
@@ -390,7 +390,7 @@ namespace LiteBrowser
                 var f = BitmapFrame.Create(new Uri(dlg.FileName), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
                 if (f.PixelWidth != f.PixelHeight)
                 {
-                    MessageBox.Show(owner,
+                    GlassBox.Show(owner,
                         $"Нужна квадратная картинка: ширина и высота в пикселях должны быть одинаковыми (сейчас {f.PixelWidth}×{f.PixelHeight}).",
                         "Иконка", MessageBoxButton.OK, MessageBoxImage.Information);
                     return null;
@@ -403,7 +403,7 @@ namespace LiteBrowser
             }
             catch
             {
-                MessageBox.Show(owner, "Не удалось открыть эту картинку.", "Иконка", MessageBoxButton.OK, MessageBoxImage.Warning);
+                GlassBox.Show(owner, "Не удалось открыть эту картинку.", "Иконка", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return null;
             }
         }
@@ -412,14 +412,34 @@ namespace LiteBrowser
         {
             var w = new Window
             {
-                Title = title, Width = 340, SizeToContent = SizeToContent.Height, Owner = this,
+                Title = title, Width = 390, SizeToContent = SizeToContent.Height, Owner = this,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 ResizeMode = ResizeMode.NoResize,
-                Background = new SolidColorBrush(Color.FromRgb(32, 32, 32)), Foreground = Brushes.White,
+                WindowStyle = WindowStyle.None, AllowsTransparency = true,   // стеклянное окно, как панели настроек
+                Background = Brushes.Transparent, Foreground = Brushes.White,
+                ShowInTaskbar = false,
                 FontFamily = FontFamily
             };
             w.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) w.Close(); };
             return w;
+        }
+
+        // Оборачивает содержимое диалога в ту же стеклянную панель, что и у настроек (заголовок + линия)
+        UIElement GlassWrap(Window w, UIElement content)
+        {
+            var head = new TextBlock
+            {
+                Text = w.Title, FontSize = 20, FontWeight = FontWeights.SemiBold, Foreground = Brushes.White,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var headBox = new Border { Background = Brushes.Transparent, Margin = new Thickness(2, 0, 0, 0), Child = head };
+            headBox.MouseLeftButtonDown += (_, _) => { try { w.DragMove(); } catch { } };   // окно без рамки двигаем за заголовок
+            var line = new Border { Height = 1, Background = new SolidColorBrush(Color.FromArgb(0x22, 255, 255, 255)), Margin = new Thickness(0, 14, 0, 16) };
+            var sp = new StackPanel();
+            sp.Children.Add(headBox);
+            sp.Children.Add(line);
+            sp.Children.Add(content);
+            return new Border { Style = (Style)FindResource("GlassPanel"), Child = sp };
         }
 
         UniformGrid ButtonsRow(Button left, Button right)
@@ -443,11 +463,11 @@ namespace LiteBrowser
             cancel.Click += (_, _) => w.Close();
             save.Click += (_, _) => { result = box.Text.Trim(); w.Close(); };
 
-            var sp = new StackPanel { Margin = new Thickness(18) };
+            var sp = new StackPanel();
             sp.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 4) });
             sp.Children.Add(box);
             sp.Children.Add(ButtonsRow(cancel, save));
-            w.Content = sp;
+            w.Content = GlassWrap(w, sp);
             w.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
             w.ShowDialog();
             return result;
@@ -544,12 +564,12 @@ namespace LiteBrowser
                 w.Close();
             };
 
-            var sp = new StackPanel { Margin = new Thickness(18) };
+            var sp = new StackPanel();
             sp.Children.Add(modes);
             sp.Children.Add(siteBox);
             sp.Children.Add(folderBox);
             sp.Children.Add(ButtonsRow(cancel, save));
-            w.Content = sp;
+            w.Content = GlassWrap(w, sp);
             SetMode(false);
             w.ShowDialog();
             return result;

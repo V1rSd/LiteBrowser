@@ -72,7 +72,7 @@ namespace LiteBrowser
             catch (Exception ex)
             {
                 try { if (newDir != null) Directory.Delete(newDir, true); } catch { }
-                MessageBox.Show(this, "Не удалось применить шрифт.\n\n" + ex.Message, "Шрифт",
+                GlassBox.Show(this, "Не удалось применить шрифт.\n\n" + ex.Message, "Шрифт",
                                 MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }

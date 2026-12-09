@@ -19,7 +19,7 @@ namespace LiteBrowser
     {
         static BitmapImage? agHead, agHead2, agTnt;
 
-        static BitmapImage AgeraImg(string name)
+        internal static BitmapImage AgeraImg(string name)
         {
             var bi = new BitmapImage(new Uri("pack://application:,,,/Assets/" + name, UriKind.Absolute));
             bi.Freeze();
@@ -37,7 +37,7 @@ namespace LiteBrowser
             ['1'] = new[] { "00100", "01100", "00100", "00100", "00100", "00100", "01110" },
         };
 
-        static Brush Solid(string hex)
+        internal static Brush Solid(string hex)
         {
             var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
             b.Freeze();
@@ -45,7 +45,7 @@ namespace LiteBrowser
         }
 
         // Пиксельная буква 5×8 клеток размером s: тень + основной цвет
-        static Canvas AgeraGlyph(char q, double s, Brush fg, Brush sh)
+        internal static Canvas AgeraGlyph(char q, double s, Brush fg, Brush sh)
         {
             var cv = new Canvas { Width = 5 * s + s, Height = 8 * s + s, RenderTransformOrigin = new Point(0.5, 0.5) };
             if (!AgeraFont.TryGetValue(q, out var rows)) return cv;
@@ -86,7 +86,7 @@ namespace LiteBrowser
             return b;
         }
 
-        static Brush AgeraFire()
+        internal static Brush AgeraFire()
         {
             var b = new RadialGradientBrush();
             b.GradientStops.Add(new GradientStop(Color.FromRgb(0xFF, 0xF6, 0xA0), 0));

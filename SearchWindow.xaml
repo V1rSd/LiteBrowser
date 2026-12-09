@@ -22,7 +22,7 @@
     </Border>
 
     <!-- Подсказки (чуть светлее строки поиска) -->
-    <Border x:Name="Sug" Visibility="Collapsed" Width="600" Margin="0,4,0,0" Padding="4"
+    <Border x:Name="Sug" Visibility="Collapsed" Width="600" Margin="0,4,0,18" Padding="4"
             CornerRadius="12" Background="{DynamicResource SugBg}">
       <StackPanel x:Name="SugList"/>
     </Border>

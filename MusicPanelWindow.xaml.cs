@@ -4,7 +4,10 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Linq;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using System.Windows.Media.Imaging;
 
 namespace LiteBrowser
@@ -64,14 +67,97 @@ namespace LiteBrowser
         public void ResetVisual()
         {
             hiding = false;
+            elevStamp++;
             BeginAnimation(OpacityProperty, null);
             Opacity = 1;
             shiftT.BeginAnimation(TranslateTransform.XProperty, null);
             shiftT.X = 0;
+            // после Elevation возвращаем обычное состояние корня
+            Root.BeginAnimation(OpacityProperty, null);
+            Root.Opacity = 1;
+            Root.Effect = null;
+            Root.RenderTransformOrigin = new Point(0, 0);
+            Root.RenderTransform = shiftT;
+        }
+
+        // ---------- Elevation: панель музыки «поднимается» над интерфейсом (как вкладки Elevation) ----------
+        int elevStamp;
+
+        public void PrepareElev()
+        {
+            ResetVisual();
+            Root.Opacity = 0;
+        }
+
+        public void ElevIn() { hiding = false; ElevRun(false, null); }
+
+        public void ElevOut(Action done)
+        {
+            if (hiding) return;
+            hiding = true;
+            ElevRun(true, done);
+        }
+
+        static DoubleAnimationUsingKeyFrames Kf(int ms, bool rev, params (double t, double v)[] pts)
+        {
+            var a = new DoubleAnimationUsingKeyFrames { Duration = new Duration(TimeSpan.FromMilliseconds(ms)) };
+            var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+            var seq = rev ? pts.Select(p => (1 - p.t, p.v)).Reverse() : pts;
+            foreach (var (t, v) in seq)
+                a.KeyFrames.Add(new EasingDoubleKeyFrame(v, KeyTime.FromPercent(Math.Clamp(t, 0, 1)), ease));
+            return a;
+        }
+
+        void ElevRun(bool rev, Action? done)
+        {
+            int st = ++elevStamp;
+            int ms = rev ? 300 : 480;
+            BeginAnimation(OpacityProperty, null);
+            Opacity = 1;
+            var sc = new ScaleTransform(1, 1);
+            var tr = new TranslateTransform();
+            var g = new TransformGroup();
+            g.Children.Add(sc);
+            g.Children.Add(tr);
+            var sh = new DropShadowEffect { Color = Colors.Black, Direction = 270, BlurRadius = 0, ShadowDepth = 0, Opacity = 0 };
+            Root.RenderTransformOrigin = new Point(0.5, 0.5);
+            Root.RenderTransform = g;
+            Root.Effect = sh;
+
+            tr.BeginAnimation(TranslateTransform.YProperty, Kf(ms, rev, (0, 14), (0.55, -5), (1, 0)));
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty, Kf(ms, rev, (0, 0.9), (0.55, 1.05), (1, 1)));
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty, Kf(ms, rev, (0, 0.9), (0.55, 1.05), (1, 1)));
+            sh.BeginAnimation(DropShadowEffect.BlurRadiusProperty, Kf(ms, rev, (0, 0), (0.55, 18), (1, 0)));
+            sh.BeginAnimation(DropShadowEffect.ShadowDepthProperty, Kf(ms, rev, (0, 0), (0.55, 10), (1, 0)));
+            sh.BeginAnimation(DropShadowEffect.OpacityProperty, Kf(ms, rev, (0, 0), (0.55, 0.7), (1, 0)));
+            Root.BeginAnimation(OpacityProperty, Kf(ms, rev, (0, 0), (0.4, 1), (1, 1)));
+
+            var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(ms + 30) };
+            t.Tick += (_, _) =>
+            {
+                t.Stop();
+                if (st != elevStamp) return;     // анимацию перебили
+                if (rev)
+                {
+                    hiding = false;
+                    done?.Invoke();
+                    // состояние сбрасывается при следующем показе (PrepareElev / ResetVisual)
+                }
+                else
+                {
+                    Root.BeginAnimation(OpacityProperty, null);
+                    Root.Opacity = 1;
+                    Root.Effect = null;
+                    Root.RenderTransformOrigin = new Point(0, 0);
+                    Root.RenderTransform = shiftT;
+                }
+            };
+            t.Start();
         }
 
         public void PrepareIn()
         {
+            ResetVisual();
             hiding = false;
             BeginAnimation(OpacityProperty, null);
             Opacity = 0;
@@ -82,6 +168,7 @@ namespace LiteBrowser
         public void AnimateIn()
         {
             hiding = false;
+            elevStamp++;
             var d = TimeSpan.FromMilliseconds(230);
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             BeginAnimation(OpacityProperty, new DoubleAnimation(Opacity, 1, d) { EasingFunction = ease });

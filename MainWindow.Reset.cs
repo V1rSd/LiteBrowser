@@ -20,7 +20,7 @@ namespace LiteBrowser
         }
 
         bool ConfirmReset(string text) =>
-            MessageBox.Show(this, text + "\nОтменить это нельзя.", "Сброс",
+            GlassBox.Show(this, text + "\nОтменить это нельзя.", "Сброс",
                             MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes;
 
         static void TryDeleteDir(string dir)
@@ -77,6 +77,7 @@ namespace LiteBrowser
 
             // анимации
             cfg.TabAnim = "none"; cfg.AnimTabs = false; cfg.AnimSuggest = false; cfg.AnimMusic = false; cfg.AnimPanels = false;
+            cfg.PanelAnim = cfg.MusicAnim = cfg.SugAnim = "none";
 
             // шрифт
             cfg.FontMode = "default"; cfg.FontFile = null;

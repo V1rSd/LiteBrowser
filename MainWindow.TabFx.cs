@@ -26,9 +26,13 @@ namespace LiteBrowser
             animTarget = target;
             TabAnimTitle.Text = title;
             bool full = target == "tabs";
-            foreach (var f in new[] { TaFrameCreator, TaFrameDissolve, TaFrameGrow, TaFramePortal, TaFrameElevation, TaFrameLiquid, TaFrameSweep, TaFrameSmoke, TaFrameAgera })
+            foreach (var f in new[] { TaFrameCreator, TaFrameDissolve, TaFrameGrow, TaFramePortal, TaFrameLiquid, TaFrameSweep, TaFrameSmoke })
                 f.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
-            TaFrameNormal.Margin = new Thickness(0, 0, 0, full ? 10 : 0);
+            // Elevation — у вкладок, панелей и музыки; Agera — у вкладок и подсказок
+            TaFrameElevation.Visibility = full || target == "panels" || target == "music" || target == "sug" ? Visibility.Visible : Visibility.Collapsed;
+            TaFrameAgera.Visibility = full || target == "sug" || target == "panels" ? Visibility.Visible : Visibility.Collapsed;
+            TaFrameNormal.Margin = new Thickness(0, 0, 0, 10);
+            TaFrameElevation.Margin = new Thickness(0, 0, 0, TaFrameAgera.Visibility == Visibility.Visible ? 10 : 0);
             RefreshTabAnimPanel();
             await OpenOverlay(TabAnimPanel, true);
         }
@@ -41,7 +45,15 @@ namespace LiteBrowser
         // «Обычная» анимация панелей: из центра, из микроскопической точки до полного размера
         void PanelIn(FrameworkElement p)
         {
-            if (!cfg.AnimPanels) { p.RenderTransform = Transform.Identity; return; }
+            ResetPanelFx(p);
+            if (cfg.PanelAnim == "elevation") { ElevPanel(p, false); return; }
+            if (cfg.PanelAnim == "agera")
+            {
+                // панель прячется за левым краем до запуска анимации (она стартует, когда слой панелей уже показан)
+                p.RenderTransform = new TranslateTransform(-6000, 0);
+                return;
+            }
+            if (cfg.PanelAnim != "normal") return;
 
             const double start = 0.01;
             var st = new ScaleTransform(start, start);
@@ -60,14 +72,62 @@ namespace LiteBrowser
             st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(start, 1, d) { EasingFunction = ease });
         }
 
+        // ---------------------------------------------------------------------
+        //  Elevation для панелей: панель поднимается над интерфейсом (тень, «парение»); закрытие — наоборот.
+        //  Те же ключевые точки, что у вкладок Elevation.
+        // ---------------------------------------------------------------------
+        int panelStamp;
+
+        static void ResetPanelFx(FrameworkElement p)
+        {
+            p.BeginAnimation(UIElement.OpacityProperty, null);
+            p.Opacity = 1;
+            p.Effect = null;
+            p.RenderTransform = Transform.Identity;
+            p.RenderTransformOrigin = new Point(0.5, 0.5);
+        }
+
+        void ElevPanel(FrameworkElement p, bool rev)
+        {
+            int ms = rev ? 300 : 480;
+            var sc = new ScaleTransform(1, 1);
+            var tr = new TranslateTransform();
+            var g = new TransformGroup();
+            g.Children.Add(sc);
+            g.Children.Add(tr);
+            var sh = new DropShadowEffect { Color = Colors.Black, Direction = 270, BlurRadius = 0, ShadowDepth = 0, Opacity = 0 };
+            p.RenderTransformOrigin = new Point(0.5, 0.5);
+            p.RenderTransform = g;
+            p.Effect = sh;
+
+            tr.BeginAnimation(TranslateTransform.YProperty, Kf(ms, rev, (0, 14), (0.55, -5), (1, 0)));
+            sc.BeginAnimation(ScaleTransform.ScaleXProperty, Kf(ms, rev, (0, 0.9), (0.55, 1.05), (1, 1)));
+            sc.BeginAnimation(ScaleTransform.ScaleYProperty, Kf(ms, rev, (0, 0.9), (0.55, 1.05), (1, 1)));
+            sh.BeginAnimation(DropShadowEffect.BlurRadiusProperty, Kf(ms, rev, (0, 0), (0.55, 18), (1, 0)));
+            sh.BeginAnimation(DropShadowEffect.ShadowDepthProperty, Kf(ms, rev, (0, 0), (0.55, 10), (1, 0)));
+            sh.BeginAnimation(DropShadowEffect.OpacityProperty, Kf(ms, rev, (0, 0), (0.55, 0.7), (1, 0)));
+            p.BeginAnimation(UIElement.OpacityProperty, Kf(ms, rev, (0, 0), (0.4, 1), (1, 1)));
+
+            if (!rev)
+            {
+                int st = ++panelStamp;
+                FxAfter(ms + 40, () =>
+                {
+                    // панель успели закрыть / открыть другую — не трогаем
+                    if (st != panelStamp || p.Visibility != Visibility.Visible) return;
+                    ResetPanelFx(p);
+                });
+            }
+        }
+
         void TabAnimPick_Click(object s, RoutedEventArgs e)
         {
             if (s is not Button b || b.Tag is not string mode) return;
             switch (animTarget)
             {
-                case "sug": cfg.AnimSuggest = mode == "normal"; break;
-                case "music": cfg.AnimMusic = mode == "normal"; break;
-                case "panels": cfg.AnimPanels = mode == "normal"; break;
+                case "sug": cfg.SugAnim = mode; cfg.AnimSuggest = mode != "none"; break;
+                case "music": cfg.MusicAnim = mode; cfg.AnimMusic = mode != "none"; break;
+                case "panels": cfg.PanelAnim = mode; cfg.AnimPanels = mode != "none"; break;
                 default: cfg.TabAnim = mode; break;
             }
             SaveSettings();
@@ -79,9 +139,9 @@ namespace LiteBrowser
         {
             string cur = animTarget switch
             {
-                "sug" => cfg.AnimSuggest ? "normal" : "none",
-                "music" => cfg.AnimMusic ? "normal" : "none",
-                "panels" => cfg.AnimPanels ? "normal" : "none",
+                "sug" => cfg.SugAnim,
+                "music" => cfg.MusicAnim,
+                "panels" => cfg.PanelAnim,
                 _ => cfg.TabAnim
             };
             Brush on = new SolidColorBrush(Color.FromArgb(0xAA, 255, 255, 255));
