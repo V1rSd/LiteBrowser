@@ -213,14 +213,15 @@ namespace LiteBrowser
                 music?.Dispose();
                 Application.Current.Shutdown();
             };
-            SizeChanged += (_, _) => { LayoutTabs(); PositionSearch(); };
-            LocationChanged += (_, _) => PositionSearch();
+            SizeChanged += (_, _) => { LayoutTabs(); PositionSearch(); PositionInspector(); };
+            LocationChanged += (_, _) => { PositionSearch(); PositionInspector(); };
             StateChanged += (_, _) =>
             {
                 HideNativeCaptionButtons();
                 RootGrid.Margin = WindowState == WindowState.Maximized ? new Thickness(7) : new Thickness(0);
                 if (gifTimer != null) gifTimer.IsEnabled = WindowState != WindowState.Minimized;
                 PositionSearch();
+                PositionInspector();
             };
         }
 
@@ -1253,6 +1254,7 @@ namespace LiteBrowser
             SyncSearch();
             UpdateNav();
             UpdateMusicVisibility();
+            InspectorOnTabChanged();
         }
 
         async Task EnsureView(BrowserTab tab)
@@ -1266,6 +1268,7 @@ namespace LiteBrowser
             var c = v.CoreWebView2;
             c.Settings.IsStatusBarEnabled = false;
             ApplyPasswordSettings(c);
+            await SetupInspector(c, tab);   // F12 → своя панель «Код элемента»
             c.DownloadStarting += (_, e) => OnDownloadStarting(e);
             c.NavigationStarting += (_, a) => CheckNavigation(tab, a);
             await AttachStoreBridge(c);   // кнопка «Установить» в Chrome Web Store
@@ -1291,6 +1294,7 @@ namespace LiteBrowser
             c.NewWindowRequested += (_, e) => { e.Handled = true; NewTab(e.Uri); };
             await ApplyFingerprint(tab);
             ArrangeViews();
+            if (tab == current) InspectorOnTabChanged();
         }
 
         async Task Navigate(BrowserTab tab, string input)
@@ -1374,6 +1378,7 @@ namespace LiteBrowser
         void Window_PreviewKeyDown(object s, KeyEventArgs e)
         {
             if (e.Key == Key.System && e.SystemKey == Key.F4) { e.Handled = true; Close(); return; }
+            if (IsInspectHotkey(e)) { e.Handled = true; ToggleInspector(); return; }
             if (e.Key == Key.Escape)
             {
                 if (overlayOpen) CloseOverlay(true); else CancelEdit();

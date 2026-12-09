@@ -17,8 +17,6 @@ namespace LiteBrowser
         readonly Border btn, grip;
         readonly System.Windows.Shapes.Path icon;
         readonly ScaleTransform popT = new(1, 1);
-        readonly Brush normalBg = new SolidColorBrush(Color.FromArgb(0xB4, 0x12, 0x12, 0x1C));
-        readonly Brush hoverBg = new SolidColorBrush(Color.FromArgb(0xD0, 0x24, 0x24, 0x34));
         SearchMode mode = SearchMode.Normal;
         double scale = 1, gripStartY, gripStartScale;
 
@@ -36,23 +34,28 @@ namespace LiteBrowser
             icon = new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse("M9,3 V15 M9,3 L17,1.5 V13 M9,15 A2.5,2.5 0 1 1 4,15 A2.5,2.5 0 1 1 9,15 M17,13 A2.5,2.5 0 1 1 12,13 A2.5,2.5 0 1 1 17,13"),
-                Stroke = Brushes.White, StrokeThickness = 1.8,
+                StrokeThickness = 1.5,
                 StrokeLineJoin = PenLineJoin.Round,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-                Stretch = Stretch.Uniform, Width = 26, Height = 26
+                Stretch = Stretch.Uniform, Width = 28, Height = 28
             };
+            // Цвет значка — тот же «Fg», что у кнопок «Расширения» и «Настройки» (меняется вместе с темой)
+            icon.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Fg");
             btn = new Border
             {
-                Width = 56, Height = 56, CornerRadius = new CornerRadius(16),
-                Background = normalBg,
-                BorderBrush = new SolidColorBrush(Color.FromArgb(0x40, 255, 255, 255)),
-                BorderThickness = new Thickness(1),
+                Width = 56, Height = 56, CornerRadius = new CornerRadius(20),
+                BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand, Child = icon
             };
+            // Полупрозрачная заливка, как у SqBtn (кнопки «Расширения»/«Настройки»): BtnBg → BtnHover → BtnPress
+            btn.SetResourceReference(Border.BackgroundProperty, "BtnBg");
             btn.RenderTransformOrigin = new Point(0.5, 0.5);
             btn.RenderTransform = popT;
-            btn.MouseEnter += (_, _) => btn.Background = hoverBg;
-            btn.MouseLeave += (_, _) => btn.Background = normalBg;
+            btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "BtnHover");
+            btn.MouseLeave += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "BtnBg");
+            btn.PreviewMouseLeftButtonDown += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "BtnPress");
+            btn.PreviewMouseLeftButtonUp += (_, _) =>
+                btn.SetResourceReference(Border.BackgroundProperty, btn.IsMouseOver ? "BtnHover" : "BtnBg");
             btn.MouseLeftButtonDown += Btn_Down;
 
             var pill = new Border
@@ -93,8 +96,8 @@ namespace LiteBrowser
         {
             scale = s;
             btn.Width = btn.Height = 56 * s;
-            icon.Width = icon.Height = 26 * s;
-            btn.CornerRadius = new CornerRadius(16 * s);
+            icon.Width = icon.Height = 28 * s;
+            btn.CornerRadius = new CornerRadius(20 * s);
         }
 
         /// <summary>Положение и размер самой кнопки на экране (в DIP) — окно начинается с кнопки.</summary>
