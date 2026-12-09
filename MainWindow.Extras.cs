@@ -55,6 +55,7 @@ namespace LiteBrowser
         MusicEngine? music;
         MusicButtonWindow? mBtn;
         MusicPanelWindow? mPanel;
+        AgeraMusicFx? agFx;          // анимация музыки «Agera»
         bool mPanelOpen;
 
         [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
@@ -78,6 +79,9 @@ namespace LiteBrowser
             mBtn.FontFamily = FontFamily;
             mPanel.FontFamily = FontFamily;
             mPanel.Bind(music);
+            agFx = new AgeraMusicFx(mBtn, mPanel, () => music?.Playing == true);
+            mBtn.Activated += (_, _) => agFx?.Raise();
+            mPanel.Activated += (_, _) => agFx?.Raise();
             mBtn.SetScale(cfg.MusicBtnScale);
             mPanel.SetScale(cfg.MusicPanelScale);
 
@@ -118,7 +122,8 @@ namespace LiteBrowser
             if (mBtn == null || mPanel == null) return;
             bool apps = cfg.MusicOverApps;
             var main = new WindowInteropHelper(this).Handle;
-            foreach (Window w in new Window[] { mBtn, mPanel })
+            var wins = agFx != null ? new Window[] { mBtn, mPanel, agFx.Win } : new Window[] { mBtn, mPanel };
+            foreach (Window w in wins)
             {
                 var h = new WindowInteropHelper(w).EnsureHandle();
                 SetWindowLongPtr(h, GWLP_HWNDPARENT, apps ? IntPtr.Zero : main);
@@ -132,6 +137,7 @@ namespace LiteBrowser
 
             if (!cfg.MusicEnabled)
             {
+                agFx?.Cancel();
                 if (mBtn != null)
                 {
                     mBtn.Hide();
@@ -148,15 +154,26 @@ namespace LiteBrowser
             bool showPanel = visible && (mPanelOpen || edit != EditKind.None);
 
             if (visible) { if (!mBtn!.IsVisible) mBtn.Show(); } else mBtn!.Hide();
-            string anim = cfg.MusicAnim;   // none | normal | elevation
+            string anim = cfg.MusicAnim;   // none | normal | elevation | agera
+            // Agera: не в режиме правки и только пока кнопка видна (иначе голове некуда лететь)
+            bool ag = anim == "agera" && edit == EditKind.None && visible && agFx != null;
+            if (!ag) agFx?.Cancel();
             if (showPanel)
             {
                 if (!mPanel!.IsVisible)
                 {
-                    if (anim == "elevation") { mPanel.PrepareElev(); mPanel.Show(); mPanel.ElevIn(); }
+                    if (ag)
+                    {
+                        mPanel.Show();
+                        mPanel.AgeraPrepare(false);   // все блоки скрыты — голова вылетит из кнопки и «взорвёт» их
+                        PositionMusic();
+                        agFx!.In();
+                    }
+                    else if (anim == "elevation") { mPanel.PrepareElev(); mPanel.Show(); mPanel.ElevIn(); }
                     else if (anim == "normal") { mPanel.PrepareIn(); mPanel.Show(); mPanel.AnimateIn(); }
                     else { mPanel.ResetVisual(); mPanel.Show(); }
                 }
+                else if (ag && agFx!.Closing) agFx.Reopen();   // закрытие отменено
                 else if (mPanel.IsHiding)   // скрытие отменено
                 {
                     if (anim == "elevation") mPanel.ElevIn(); else mPanel.AnimateIn();
@@ -164,7 +181,8 @@ namespace LiteBrowser
             }
             else if (mPanel!.IsVisible)
             {
-                if (anim == "elevation") mPanel.ElevOut(() => mPanel.Hide());
+                if (ag) agFx!.Out(() => mPanel.Hide());
+                else if (anim == "elevation") mPanel.ElevOut(() => mPanel.Hide());
                 else if (anim == "normal") mPanel.AnimateOut(() => mPanel.Hide());
                 else { mPanel.ResetVisual(); mPanel.Hide(); }
             }
@@ -203,19 +221,21 @@ namespace LiteBrowser
             if (W < 10 || H < 10) return;
             var s = Active;
 
+            // Плеер по умолчанию появляется там же, где и раньше: у правого края, по центру по высоте
             double bx = W - 56 - 12;
             if (mBtn.IsVisible)
             {
                 mBtn.UpdateLayout();
                 double bw = mBtn.ActualWidth, bh = mBtn.ActualHeight;
                 double x, y;
-                if (s.MusicBtnX == null || s.MusicBtnY == null) { x = W - bw - 12; y = (H - bh) / 2; }
-                else { x = s.MusicBtnX.Value * Math.Max(0, W - bw); y = s.MusicBtnY.Value * Math.Max(0, H - bh); }
+                bool custom = s.MusicBtnX != null && s.MusicBtnY != null;
+                if (custom) { x = s.MusicBtnX!.Value * Math.Max(0, W - bw); y = s.MusicBtnY!.Value * Math.Max(0, H - bh); }
+                else if (!ExtBtnSlot(o, bw, bh, out x, out y)) { x = W - bw - 12; y = (H - bh) / 2; }
                 x = Math.Clamp(x, 0, Math.Max(0, W - bw));
                 y = Math.Clamp(y, 0, Math.Max(0, H - bh));
                 mBtn.Left = o.X + x;
                 mBtn.Top = o.Y + y;
-                bx = x;
+                if (custom) bx = x;   // панель, как и раньше, стоит слева от кнопки, если кнопку перенесли
             }
 
             if (mPanel.IsVisible)
@@ -230,6 +250,19 @@ namespace LiteBrowser
                 mPanel.Left = o.X + x;
                 mPanel.Top = o.Y + y;
             }
+        }
+
+        // Кнопка музыки по умолчанию: слева от кнопки «Расширения», в её ряд, того же размера
+        bool ExtBtnSlot(Point o, double bw, double bh, out double x, out double y)
+        {
+            x = y = 0;
+            if (ExtBtn == null || !ExtBtn.IsVisible || ExtBtn.ActualWidth < 4) return false;
+            var src = PresentationSource.FromVisual(ExtBtn);
+            if (src?.CompositionTarget == null) return false;
+            var tl = src.CompositionTarget.TransformFromDevice.Transform(ExtBtn.PointToScreen(new Point(0, 0)));
+            x = tl.X - 6 - bw - o.X;                                 // 6 = 3 + 3: поля соседних кнопок в ряду
+            y = tl.Y + (ExtBtn.ActualHeight - bh) / 2 - o.Y;
+            return true;
         }
 
         void RecordMusicPos(bool isBtn)
@@ -295,6 +328,7 @@ namespace LiteBrowser
             search.SuggestEnabled = cfg.SuggestEnabled;
             search.SuggestAnim = cfg.SugAnim;
             if (music != null) music.FadeEnabled = cfg.MusicAnim != "none";
+            if (cfg.MusicAnim != "agera") agFx?.Cancel();
         }
 
         async void SearchSet_Click(object s, RoutedEventArgs e)

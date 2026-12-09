@@ -48,14 +48,14 @@ namespace LiteBrowser
         public bool AnimSuggest { get; set; }
         public bool AnimMusic { get; set; }
         public bool AnimPanels { get; set; }                // анимация открытия панелей (по умолчанию выключена)
-        // Режимы анимации панелей / музыки / подсказок: none | normal | elevation (панели, музыка) | agera (подсказки)
+        // Режимы анимации панелей / музыки / подсказок: none | normal | elevation | agera
         public string PanelAnim { get; set; } = "";
         public string MusicAnim { get; set; } = "";
         public string SugAnim { get; set; } = "";
         public bool MusicEnabled { get; set; }              // по умолчанию выключено
         public bool MusicOverSites { get; set; }
         public bool MusicOverApps { get; set; }
-        public double MusicBtnScale { get; set; } = 1;      // 0.7..2.5
+        public double MusicBtnScale { get; set; } = 0.5;    // 0.4..2.5 (0.5 = размер как у кнопки «Расширения»)
         public double MusicPanelScale { get; set; } = 1;    // 0.6..1.6
         public double? MusicBtnX { get; set; }
         public double? MusicBtnY { get; set; }
@@ -276,7 +276,9 @@ namespace LiteBrowser
             cfg.TilesOffsetX = Math.Clamp(cfg.TilesOffsetX, -3000, 3000);
             if (!SmallIds.Contains(cfg.SmallBg)) cfg.SmallBg = "default";
             cfg.BundledTried ??= new();
-            cfg.MusicBtnScale = Math.Clamp(cfg.MusicBtnScale, 0.7, 2.5);
+            // старое значение по умолчанию (1, кнопка не двигалась) -> новое: кнопка размером с «Расширения»
+            if (cfg.MusicBtnX == null && cfg.MusicBtnY == null && Math.Abs(cfg.MusicBtnScale - 1) < 0.001) cfg.MusicBtnScale = 0.5;
+            cfg.MusicBtnScale = Math.Clamp(cfg.MusicBtnScale, 0.4, 2.5);
             cfg.MusicPanelScale = Math.Clamp(cfg.MusicPanelScale, 0.6, 1.6);
             cfg.MusicVolume = Math.Clamp(cfg.MusicVolume, 0, 1);
             if (cfg.TabPos != "bottom" && cfg.TabPos != "left" && cfg.TabPos != "right") cfg.TabPos = "top";
@@ -286,7 +288,7 @@ namespace LiteBrowser
                 cfg.TabAnim = cfg.AnimTabs ? "normal" : "none";   // перенос старой галочки
             // новые режимы анимаций: старые галочки превращаются в «Обычная»
             if (cfg.PanelAnim is not ("none" or "normal" or "elevation" or "agera")) cfg.PanelAnim = cfg.AnimPanels ? "normal" : "none";
-            if (cfg.MusicAnim is not ("none" or "normal" or "elevation")) cfg.MusicAnim = cfg.AnimMusic ? "normal" : "none";
+            if (cfg.MusicAnim is not ("none" or "normal" or "elevation" or "agera")) cfg.MusicAnim = cfg.AnimMusic ? "normal" : "none";
             if (cfg.SugAnim is not ("none" or "normal" or "elevation" or "agera")) cfg.SugAnim = cfg.AnimSuggest ? "normal" : "none";
             if (cfg.Mode != "quality") cfg.Mode = "perf";
         }
@@ -746,7 +748,7 @@ namespace LiteBrowser
                 Overlay.IsHitTestVisible = false;
                 int st = ++panelStamp;
                 if (ag) agPanel!.Out(); else ElevPanel(vis, true);
-                FxAfter(ag ? 1080 : 320, () => { if (st == panelStamp && closingOverlay) FinishClose(); });
+                FxAfter(ag ? (int)Math.Ceiling(AgeraPanelFx.OutMs) + 80 : 320, () => { if (st == panelStamp && closingOverlay) FinishClose(); });
                 return;
             }
             FinishClose();
@@ -1331,13 +1333,7 @@ namespace LiteBrowser
                 if (File.Exists(TilesFile))
                     tiles = JsonSerializer.Deserialize<List<Tile>>(SecureFile.Read(TilesFile)) ?? new();
                 else
-                    tiles = new()
-                    {
-                        new Tile("YouTube", "https://www.youtube.com"),
-                        new Tile("Wikipedia", "https://ru.wikipedia.org"),
-                        new Tile("GitHub", "https://github.com"),
-                        new Tile("Twitch", "https://www.twitch.tv"),
-                    };
+                    tiles = DefaultTiles();   // первая установка: 4 сайта + папка «Creator»
             }
             catch { tiles = new(); }
 

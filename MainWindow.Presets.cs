@@ -39,6 +39,7 @@ namespace LiteBrowser
                     cfg.TabAnim = "agera";          // анимация вкладок Agera
                     sug = "agera";                  // анимация подсказок Agera
                     panels = "agera";               // анимация панелей Agera
+                    music = "agera";                // анимация музыки Agera (x1.7)
                     break;
 
                 default: // normal

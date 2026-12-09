@@ -34,15 +34,23 @@ namespace LiteBrowser
         }
 
         static List<Tile> StripIcons(IEnumerable<Tile> src) =>
-            src.Select(t => t with { Icon = null, Items = t.Items == null ? null : StripIcons(t.Items) }).ToList();
+            src.Select(t => t with { Icon = t.Icon == CreatorIconId ? t.Icon : null, Items = t.Items == null ? null : StripIcons(t.Items) }).ToList();
 
+        // Плитки по умолчанию (первая установка и полный сброс): 4 сайта + папка «Creator»
         static List<Tile> DefaultTiles() => new()
         {
             new Tile("YouTube", "https://www.youtube.com"),
             new Tile("Wikipedia", "https://ru.wikipedia.org"),
             new Tile("GitHub", "https://github.com"),
             new Tile("Twitch", "https://www.twitch.tv"),
+            CreatorFolder(),
         };
+
+        static Tile CreatorFolder() => new Tile("Creator", "", CreatorIconId, new List<Tile>
+        {
+            new Tile("LiteBrowser", "https://github.com/V1rSd/LiteBrowser"),
+            new Tile("YouTube", "https://youtube.com/@v1rus_da?si=auuflzeU7N7JHqp0"),
+        });
 
         // Применяет текущий cfg ко всему интерфейсу
         void ApplyEverything()
@@ -67,7 +75,7 @@ namespace LiteBrowser
             cfg.TabPos = "top";
             cfg.SearchX = cfg.SearchY = null;
             cfg.HistoryScale = 1;
-            cfg.MusicBtnScale = 1; cfg.MusicPanelScale = 1;
+            cfg.MusicBtnScale = new AppSettings().MusicBtnScale; cfg.MusicPanelScale = 1;
             cfg.MusicBtnX = cfg.MusicBtnY = cfg.MusicPanelX = cfg.MusicPanelY = null;
 
             // обои, малые обои, прозрачность

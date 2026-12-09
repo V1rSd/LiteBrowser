@@ -26,7 +26,7 @@ namespace LiteBrowser
             return bi;
         }
 
-        static readonly Dictionary<char, string[]> AgeraFont = new()
+        internal static readonly Dictionary<char, string[]> AgeraFont = new()
         {
             ['A'] = new[] { "01110", "10001", "10001", "11111", "10001", "10001", "10001" },
             ['g'] = new[] { "00000", "01111", "10001", "10001", "10001", "01111", "00001", "01110" },

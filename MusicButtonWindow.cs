@@ -16,6 +16,7 @@ namespace LiteBrowser
 
         readonly Border btn, grip;
         readonly System.Windows.Shapes.Path icon;
+        readonly ScaleTransform popT = new(1, 1);
         readonly Brush normalBg = new SolidColorBrush(Color.FromArgb(0xB4, 0x12, 0x12, 0x1C));
         readonly Brush hoverBg = new SolidColorBrush(Color.FromArgb(0xD0, 0x24, 0x24, 0x34));
         SearchMode mode = SearchMode.Normal;
@@ -48,6 +49,8 @@ namespace LiteBrowser
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand, Child = icon
             };
+            btn.RenderTransformOrigin = new Point(0.5, 0.5);
+            btn.RenderTransform = popT;
             btn.MouseEnter += (_, _) => btn.Background = hoverBg;
             btn.MouseLeave += (_, _) => btn.Background = normalBg;
             btn.MouseLeftButtonDown += Btn_Down;
@@ -76,7 +79,7 @@ namespace LiteBrowser
             {
                 if (!grip.IsMouseCaptured) return;
                 double dy = e.GetPosition(this).Y - gripStartY;
-                ScaleDragged?.Invoke(Math.Clamp(gripStartScale + dy / 56.0, 0.7, 2.5));
+                ScaleDragged?.Invoke(Math.Clamp(gripStartScale + dy / 56.0, 0.4, 2.5));
             };
             grip.MouseLeftButtonUp += (_, _) => { grip.ReleaseMouseCapture(); Resized?.Invoke(); };
 
@@ -92,6 +95,16 @@ namespace LiteBrowser
             btn.Width = btn.Height = 56 * s;
             icon.Width = icon.Height = 26 * s;
             btn.CornerRadius = new CornerRadius(16 * s);
+        }
+
+        /// <summary>Положение и размер самой кнопки на экране (в DIP) — окно начинается с кнопки.</summary>
+        public Rect ButtonRect() => new Rect(Left, Top, btn.ActualWidth, btn.ActualHeight);
+
+        /// <summary>Анимация Agera: кнопка «приседает» при вылете головы (p &lt; 0). Увеличиваться окно кнопки не даёт.</summary>
+        public void SetPop(double p)
+        {
+            double s = Math.Min(1, 1 + p * 0.25);
+            popT.ScaleX = popT.ScaleY = s;
         }
 
         public void SetMode(SearchMode m)

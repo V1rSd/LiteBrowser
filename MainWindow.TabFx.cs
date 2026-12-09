@@ -28,9 +28,9 @@ namespace LiteBrowser
             bool full = target == "tabs";
             foreach (var f in new[] { TaFrameCreator, TaFrameDissolve, TaFrameGrow, TaFramePortal, TaFrameLiquid, TaFrameSweep, TaFrameSmoke })
                 f.Visibility = full ? Visibility.Visible : Visibility.Collapsed;
-            // Elevation — у вкладок, панелей и музыки; Agera — у вкладок и подсказок
+            // Elevation — у вкладок, панелей, музыки и подсказок; Agera — у вкладок, подсказок, панелей и музыки
             TaFrameElevation.Visibility = full || target == "panels" || target == "music" || target == "sug" ? Visibility.Visible : Visibility.Collapsed;
-            TaFrameAgera.Visibility = full || target == "sug" || target == "panels" ? Visibility.Visible : Visibility.Collapsed;
+            TaFrameAgera.Visibility = full || target == "sug" || target == "panels" || target == "music" ? Visibility.Visible : Visibility.Collapsed;
             TaFrameNormal.Margin = new Thickness(0, 0, 0, 10);
             TaFrameElevation.Margin = new Thickness(0, 0, 0, TaFrameAgera.Visibility == Visibility.Visible ? 10 : 0);
             RefreshTabAnimPanel();

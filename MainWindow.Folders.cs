@@ -128,7 +128,7 @@ namespace LiteBrowser
             List<Tile> Owner() => parent?.Items ?? tiles;
 
             FrameworkElement iconElement;
-            if (t.Icon != null && (t.Icon == AgeraIconId || File.Exists(t.Icon)))
+            if (t.Icon != null && (IsBuiltinIcon(t.Icon) || File.Exists(t.Icon)))
             {
                 iconElement = new Border
                 {
@@ -336,6 +336,9 @@ namespace LiteBrowser
 
         // Встроенная иконка папки «Agera001» (хранится в плитке как служебный id, файл не копируется)
         const string AgeraIconId = "builtin:agera001";
+        // Встроенная иконка папки «Creator» (аватарка создателя; файл не копируется и не удаляется при сбросе)
+        const string CreatorIconId = "builtin:creator";
+        static bool IsBuiltinIcon(string? icon) => icon == AgeraIconId || icon == CreatorIconId;
 
         static Brush IconBrush(string icon)
         {
@@ -344,6 +347,11 @@ namespace LiteBrowser
             {
                 b = new ImageBrush(AgeraImg("agera001_icon.png")) { Stretch = Stretch.UniformToFill };
                 RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.NearestNeighbor);   // пиксель-арт 16×16 без размытия
+            }
+            else if (icon == CreatorIconId)
+            {
+                b = new ImageBrush(AgeraImg("creator_icon.png")) { Stretch = Stretch.UniformToFill };
+                RenderOptions.SetBitmapScalingMode(b, BitmapScalingMode.NearestNeighbor);   // пиксель-арт без размытия
             }
             else b = new ImageBrush(LoadImage(icon, 128)) { Stretch = Stretch.UniformToFill };
             return b;

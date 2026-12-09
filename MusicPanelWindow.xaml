@@ -79,6 +79,11 @@
           <RowDefinition Height="26"/>
         </Grid.RowDefinitions>
 
+        <!-- Фон панели для анимации Agera (в обычном состоянии скрыт: фон рисует сам Root) -->
+        <Border x:Name="AgPlate" Grid.RowSpan="11" Margin="-15" CornerRadius="30" Visibility="Collapsed"
+                IsHitTestVisible="False" RenderTransformOrigin="0.5,0.5"
+                Background="#B21B1B2B" BorderBrush="#40FFFFFF" BorderThickness="1"/>
+
         <!-- Превью + название/длительность активной музыки -->
         <Grid Grid.Row="0">
           <Grid.ColumnDefinitions>
@@ -91,7 +96,7 @@
                   StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Data="M9,3 V15 M9,3 L17,1.5 V13 M9,15 A2.5,2.5 0 1 1 4,15 A2.5,2.5 0 1 1 9,15 M17,13 A2.5,2.5 0 1 1 12,13 A2.5,2.5 0 1 1 17,13"/>
           </Border>
-          <Border Grid.Column="1" Style="{StaticResource Glass}" CornerRadius="26" Margin="12,0,0,0" Padding="20,0">
+          <Border x:Name="TitleBox" Grid.Column="1" Style="{StaticResource Glass}" CornerRadius="26" Margin="12,0,0,0" Padding="20,0">
             <StackPanel VerticalAlignment="Center">
               <TextBlock x:Name="TitleText" Text="Нет музыки" FontSize="20" FontWeight="SemiBold"
                          TextTrimming="CharacterEllipsis"/>
@@ -102,14 +107,14 @@
         </Grid>
 
         <!-- Список -->
-        <Border Grid.Row="2" Style="{StaticResource Glass}" CornerRadius="28" Padding="10,8,6,8">
+        <Border x:Name="AgList" Grid.Row="2" Style="{StaticResource Glass}" CornerRadius="28" Padding="10,8,6,8">
           <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel x:Name="ListPanel"/>
           </ScrollViewer>
         </Border>
 
         <!-- Прогресс -->
-        <Border Grid.Row="4" Style="{StaticResource Glass}" CornerRadius="23" Padding="16,0">
+        <Border x:Name="AgProg" Grid.Row="4" Style="{StaticResource Glass}" CornerRadius="23" Padding="16,0">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="Auto"/>
@@ -124,7 +129,7 @@
         </Border>
 
         <!-- Кнопки управления -->
-        <Border Grid.Row="6" Style="{StaticResource Glass}" CornerRadius="30">
+        <Border x:Name="AgCtl" Grid.Row="6" Style="{StaticResource Glass}" CornerRadius="30">
           <Grid>
             <Grid.ColumnDefinitions>
               <ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/>
@@ -161,7 +166,7 @@
         </Border>
 
         <!-- Ссылка + плюс + громкость -->
-        <Grid Grid.Row="8">
+        <Grid x:Name="AgBot" Grid.Row="8">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*"/>
             <ColumnDefinition Width="Auto"/>
@@ -212,7 +217,7 @@
         </Grid>
 
         <!-- Низ: ручки переноса и тонкая линия «скрыть» -->
-        <Grid Grid.Row="10">
+        <Grid x:Name="AgFoot" Grid.Row="10">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="*"/>

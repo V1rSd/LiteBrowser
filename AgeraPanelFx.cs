@@ -25,6 +25,11 @@ namespace LiteBrowser
         const double THold = 750, TCl = 1150, TBoom = 1600, TEnd = TBoom + 450, TOutStart = TCl - 100;
         const double PX = 160, PW = 200, PH = 226, PY = 84;
 
+        // Анимация быстрее исходной в 1,5 раза (и открытие, и закрытие)
+        public const double Speed = 1.5;
+        // Сколько реально длится закрытие, мс (используется для отложенного скрытия слоя панелей)
+        public const double OutMs = (TEnd - TOutStart) / Speed;
+
         readonly Canvas cv;
         FrameworkElement? panel;
         TranslateTransform? ptr;
@@ -40,6 +45,7 @@ namespace LiteBrowser
         bool attached, boomed;
         double offset, last, maxHX, ang, fang;
         double cx, pTop, fx = 1, fy = 1, uk = 1;   // отображение сцены на реальную панель
+        double fxo = 1, exitPx;                    // закрытие: масштаб по X вправо от панели и путь панели за край окна
 
         sealed class Tr { public Rectangle E = null!; public double X, Y, VX, VY, Age, Life, Z; }
         readonly List<Tr> trail = new();
@@ -99,7 +105,8 @@ namespace LiteBrowser
         }
 
         // сцена -> реальные координаты слоя
-        double X(double x) => cx + (x - 260) * fx;
+        // при закрытии всё, что правее панели, растягивается так, чтобы точка взрыва (x = 470) была у правого края окна
+        double X(double x) => cx + (x - 260) * (mode == 2 && x > 260 ? fxo : fx);
         double Y(double y) => pTop + (y - PY) * fy;
 
         // ------------------------------------------------------------------
@@ -195,6 +202,12 @@ namespace LiteBrowser
             fx = Math.Max(0.8, Math.Min(wp / PW, (ow / 2 - 40) / 210));
             fy = Math.Max(0.8, hp / PH);
             uk = Math.Clamp(Math.Min(fx, fy) * 0.6, 0.9, 1.5);
+
+            double full = Math.Max(cv.ActualWidth, cx + wp / 2);
+            // взрыв — у правого края окна (в исходной сцене он в 50 единицах от края)
+            fxo = Math.Max(fx, (full - 50 * uk - cx) / 210);
+            // панель целиком уезжает за правый край окна (там и пропадает)
+            exitPx = Math.Max(0, full - (cx - wp / 2)) + 40;
         }
 
         void OnPanelSize(object? s, SizeChangedEventArgs e)
@@ -239,9 +252,9 @@ namespace LiteBrowser
         {
             if (panel == null) { Detach(); return; }
             double el = sw.Elapsed.TotalMilliseconds;
-            double dt = Math.Min(0.05, Math.Max(0.001, (el - last) / 1000));
+            double dt = Math.Min(0.05, Math.Max(0.001, (el - last) / 1000)) * Speed;   // время сцены идёт в 1,5 раза быстрее
             last = el;
-            double T = offset + el;
+            double T = offset + el * Speed;
 
             if (mode == 1 && T >= THold)
             {
@@ -262,7 +275,8 @@ namespace LiteBrowser
             var h = HeadPos(T);
 
             // панель: тянется за головой, затем уезжает вправо
-            double PL;
+            double PL = PX;
+            bool leaving = T >= TCl;
             if (T < THold)
             {
                 maxHX = Math.Max(maxHX, h.x);
@@ -270,8 +284,8 @@ namespace LiteBrowser
                 PL = b + (PX - b) * Eio(Cl((T - 450) / 300));
             }
             else if (T < TCl) PL = PX;
-            else PL = PX + 420 * Eio(Cl((T - TCl - 50) / 400));
-            ptr.X = (PL - PX) * fx;
+            // закрытие: панель уезжает вправо за пределы окна (за браузер) и там пропадает
+            ptr.X = leaving ? exitPx * Eio(Cl((T - TCl - 50) / 400)) : (PL - PX) * fx;
 
             // след фейерверка
             var f = RocketPos(T);
@@ -308,7 +322,8 @@ namespace LiteBrowser
             {
                 var hv = Vel(t => HeadPos(t), T);
                 double sp = Math.Sqrt(hv.vx * hv.vx + hv.vy * hv.vy);
-                ang = Turn(ang, hv.vx, hv.vy, dt);
+                double ax = mode == 2 && hv.vx > 0 ? fxo / fx : 1;   // поворот головы по реальной траектории
+                ang = Turn(ang, hv.vx * ax, hv.vy, dt);
                 double hx = X(h.x), hy = Y(h.y);
 
                 // элитры позади головы
@@ -323,7 +338,7 @@ namespace LiteBrowser
 
                 if (f.HasValue && f.Value.y > -45)
                 {
-                    fang = Turn(fang, fv.vx, fv.vy, dt);
+                    fang = Turn(fang, fv.vx * (mode == 2 && fv.vx > 0 ? fxo / fx : 1), fv.vy, dt);
                     fw.Opacity = Cl(T < TCl ? 1 : (T - TCl) / 80);
                     fwRot.Angle = fang;
                     Place(fw, X(f.Value.x), Y(f.Value.y), 40 * uk);

@@ -66,6 +66,7 @@ namespace LiteBrowser
 
         public void ResetVisual()
         {
+            AgeraReset();
             hiding = false;
             elevStamp++;
             BeginAnimation(OpacityProperty, null);
@@ -78,6 +79,145 @@ namespace LiteBrowser
             Root.Effect = null;
             Root.RenderTransformOrigin = new Point(0, 0);
             Root.RenderTransform = shiftT;
+        }
+
+        // =====================================================================
+        //  Agera: блоки панели собираются из взрыва в центре / сжимаются в него.
+        //  Сами вспышки, голова и частицы рисуются в AgeraMusicFx (отдельное прозрачное окно поверх).
+        // =====================================================================
+        FrameworkElement[]? agBlocks;
+        readonly Point[] agOff = new Point[7];
+        Brush? rootBg, rootBd;
+        bool agOn;
+        readonly ScaleTransform beatT = new(1, 1);
+        Point thumbRoot;
+        bool beatOn;
+
+        public double PanelScale => scale;
+
+        /// <summary>Прямоугольник самой панели на экране (в DIP), без учёта ручки размера.</summary>
+        public Rect RootRect() => new Rect(Left, Top, Root.ActualWidth * scale, Root.ActualHeight * scale);
+
+        /// <summary>Центр обложки на экране (в DIP).</summary>
+        public Point ThumbCenter()
+        {
+            // во время Agera-анимации у обложки свои трансформации — берём центр, запомненный при подготовке
+            var c = agOn ? thumbRoot : Thumb.TranslatePoint(new Point(Thumb.ActualWidth / 2, Thumb.ActualHeight / 2), Root);
+            return new Point(Left + c.X * scale, Top + c.Y * scale);
+        }
+
+        static double Back(double k)
+        {
+            const double c = 1.7;
+            return 1 + (c + 1) * Math.Pow(k - 1, 3) + c * Math.Pow(k - 1, 2);
+        }
+
+        static double Cl01(double v) => Math.Min(1, Math.Max(0, v));
+
+        /// <summary>
+        /// Подготовка к Agera-анимации. show = false — всё скрыто (открытие), true — всё на месте (закрытие).
+        /// Фон Root временно заменяется фоном-пластиной, чтобы он мог сжиматься отдельно от блоков.
+        /// </summary>
+        public void AgeraPrepare(bool show)
+        {
+            ResetVisual();
+            agBlocks ??= new FrameworkElement[] { Thumb, TitleBox, AgList, AgProg, AgCtl, AgBot, AgFoot };
+            rootBg = Root.Background;
+            rootBd = Root.BorderBrush;
+            UpdateLayout();
+
+            var c = new Point(Root.ActualWidth / 2, Root.ActualHeight / 2);
+            for (int i = 0; i < agBlocks.Length; i++)
+            {
+                var b = agBlocks[i];
+                var p = b.TranslatePoint(new Point(b.ActualWidth / 2, b.ActualHeight / 2), Root);
+                agOff[i] = new Point(c.X - p.X, c.Y - p.Y);
+                if (i == 0) thumbRoot = p;
+                var g = new TransformGroup();
+                g.Children.Add(new ScaleTransform(1, 1));
+                g.Children.Add(new TranslateTransform());
+                b.RenderTransformOrigin = new Point(0.5, 0.5);
+                b.RenderTransform = g;
+            }
+
+            Root.Background = null;
+            Root.BorderBrush = null;
+            AgPlate.RenderTransform = new ScaleTransform(1, 1);
+            AgPlate.Visibility = Visibility.Visible;
+            agOn = true;
+
+            for (int i = 0; i < agBlocks.Length; i++) AgeraApply(i, show ? 1 : 0, false);
+            AgeraPlate(show ? 1 : 0);
+        }
+
+        /// <summary>Блок i на прогрессе p (0..1); ov — с «пружинкой» (открытие).</summary>
+        public void AgeraApply(int i, double p, bool ov)
+        {
+            if (!agOn || agBlocks == null) return;
+            var b = agBlocks[i];
+            if (p <= 0.001) { b.Visibility = Visibility.Hidden; return; }
+            double e = ov ? Back(Cl01(p)) : p;
+            b.Visibility = Visibility.Visible;
+            b.Opacity = Cl01(p * 1.6);
+            if (b.RenderTransform is TransformGroup g && g.Children.Count == 2)
+            {
+                var sc = (ScaleTransform)g.Children[0];
+                var tr = (TranslateTransform)g.Children[1];
+                sc.ScaleX = sc.ScaleY = Math.Max(0.02, 0.2 + 0.8 * e);
+                tr.X = agOff[i].X * (1 - e);
+                tr.Y = agOff[i].Y * (1 - e);
+            }
+        }
+
+        /// <summary>Фон панели: p = 0 — нет, 1 — полный размер.</summary>
+        public void AgeraPlate(double p)
+        {
+            if (!agOn) return;
+            AgPlate.Opacity = Cl01(p * 1.5);
+            if (AgPlate.RenderTransform is ScaleTransform s)
+            {
+                double e = 1 - Math.Pow(1 - Cl01(p), 3);
+                s.ScaleX = s.ScaleY = Math.Max(0.02, 0.2 + 0.8 * e);
+            }
+        }
+
+        /// <summary>Дрожь панели перед взрывом.</summary>
+        public void AgeraShake(double x, double y)
+        {
+            shiftT.BeginAnimation(TranslateTransform.XProperty, null);
+            shiftT.X = x; shiftT.Y = y;
+        }
+
+        /// <summary>Пульс обложки в такт (1 — обычный размер).</summary>
+        public void AgeraBeat(double s)
+        {
+            if (agOn) return;
+            if (s <= 1.0001 && !beatOn) return;
+            beatOn = s > 1.0001;
+            Thumb.RenderTransformOrigin = new Point(0.5, 0.5);
+            if (beatOn) { beatT.ScaleX = beatT.ScaleY = s; Thumb.RenderTransform = beatT; }
+            else Thumb.RenderTransform = Transform.Identity;
+        }
+
+        /// <summary>Возвращает панель в обычное состояние (фон Root, блоки на месте).</summary>
+        public void AgeraReset()
+        {
+            if (beatOn) { beatOn = false; Thumb.RenderTransform = Transform.Identity; }
+            if (!agOn) return;
+            agOn = false;
+            if (agBlocks != null)
+                foreach (var b in agBlocks)
+                {
+                    b.RenderTransform = Transform.Identity;
+                    b.Visibility = Visibility.Visible;
+                    b.Opacity = 1;
+                }
+            Root.Background = rootBg;
+            Root.BorderBrush = rootBd;
+            AgPlate.Visibility = Visibility.Collapsed;
+            AgPlate.RenderTransform = Transform.Identity;
+            AgPlate.Opacity = 1;
+            shiftT.X = 0; shiftT.Y = 0;
         }
 
         // ---------- Elevation: панель музыки «поднимается» над интерфейсом (как вкладки Elevation) ----------
